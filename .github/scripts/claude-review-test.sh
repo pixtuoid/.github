@@ -35,16 +35,16 @@ review_if="$(yq -e -r '.jobs.claude-review.if' "$WORKFLOW_FILE")"
 [[ "$(yq -e -r '.jobs.claude-review.needs' "$WORKFLOW_FILE")" == commenter ]] ||
     fail "the review does not wait for the commenter job"
 assert_gate() {
-    local want="$1" label="$2" name="$3" event="$4" got
-    got="$(COMMENTER_IF="$commenter_if" REVIEW_IF="$review_if" NAME="$name" EVENT="$event" PERMISSION="${5:-}" node -e '
-        const github = { repository: "org/repo", event_name: process.env.NAME, event: JSON.parse(process.env.EVENT) };
+    local want="$1" name="$2" event_name="$3" event="$4" got
+    got="$(COMMENTER_IF="$commenter_if" REVIEW_IF="$review_if" EVENT_NAME="$event_name" EVENT="$event" PERMISSION="${5:-}" node -e '
+        const github = { repository: "org/repo", event_name: process.env.EVENT_NAME, event: JSON.parse(process.env.EVENT) };
         const cancelled = () => false;
         const holds = (condition) => eval(condition.replace(/\b[a-z_]+(\.[a-z_]+)+/g, (path) => "(" + path.replaceAll(".", "?.") + " ?? \"\")"));
         const started = holds(process.env.COMMENTER_IF);
         const needs = { commenter: { outputs: started ? { permission: process.env.PERMISSION } : {} } };
-        const needed = /\b(always|cancelled|failure)\(\)/.test(process.env.REVIEW_IF) || started;
-        console.log(needed && holds(process.env.REVIEW_IF) ? "run" : "skip");')" || fail "gate $label: a condition did not evaluate"
-    [[ "$got" == "$want" ]] || fail "gate $label: the review would $got, want $want"
+        const statusCheckPasses = /\b(always|cancelled|failure)\(\)/.test(process.env.REVIEW_IF) || started;
+        console.log(statusCheckPasses && holds(process.env.REVIEW_IF) ? "run" : "skip");')" || fail "gate $name: a condition did not evaluate"
+    [[ "$got" == "$want" ]] || fail "gate $name: the review would $got, want $want"
 }
 # pr_event <head repo> <author type> <draft>
 pr_event() {
