@@ -24,9 +24,11 @@ trap 'rm -rf "$work"' EXIT
 
 # Whether the review runs for an event, given the permission the commenter job
 # outputs when its own condition lets it start. Both conditions are evaluated as
-# JavaScript. In GitHub's expressions a property of null is null,
-# hence each `?.`; a condition with no status function also needs `success()`;
-# and `==` ignores a string's case, which no case here can show
+# JavaScript, with GitHub's own rules where they differ: a missing property is
+# an empty string
+# (docs.github.com/en/actions/reference/workflows-and-actions/contexts), and a
+# condition with no status function also needs `success()`. `==` ignores a
+# string's case there, which no case here can show
 # (docs.github.com/en/actions/reference/workflows-and-actions/expressions).
 commenter_if="$(yq -e -r '.jobs.commenter.if' "$WORKFLOW_FILE")"
 review_if="$(yq -e -r '.jobs.claude-review.if' "$WORKFLOW_FILE")"
@@ -37,7 +39,7 @@ assert_gate() {
     got="$(COMMENTER_IF="$commenter_if" REVIEW_IF="$review_if" NAME="$name" EVENT="$event" PERMISSION="${5:-}" node -e '
         const github = { repository: "org/repo", event_name: process.env.NAME, event: JSON.parse(process.env.EVENT) };
         const cancelled = () => false;
-        const holds = (condition) => eval(condition.replace(/\.(?=[a-z_])/g, "?."));
+        const holds = (condition) => eval(condition.replace(/\b[a-z_]+(\.[a-z_]+)+/g, (path) => "(" + path.replaceAll(".", "?.") + " ?? \"\")"));
         const started = holds(process.env.COMMENTER_IF);
         const needs = { commenter: { outputs: started ? { permission: process.env.PERMISSION } : {} } };
         const needed = /\b(always|cancelled|failure)\(\)/.test(process.env.REVIEW_IF) || started;
