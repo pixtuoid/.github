@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# claude-review.yml's scope, diff and verdict steps against fixtures, and the
-# JSON its claude_args carries; run from the repo root.
+# claude-review.yml's `if:` and shell steps against fixtures, and the JSON its
+# claude_args carries; run from the repo root.
 set -euo pipefail
 
 fail() {
@@ -21,6 +21,51 @@ run_minutes="$(yq -e -r "$step | .env.RUN_MINUTES" "$WORKFLOW_FILE")"
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
+
+# Whether the review runs for an event, given the permission the commenter job
+# outputs when its own condition lets it start. Both conditions are evaluated as
+# JavaScript, with GitHub's own rules where they differ: a missing property is
+# an empty string
+# (docs.github.com/en/actions/reference/workflows-and-actions/contexts), and a
+# condition with no status function also needs `success()`. `==` ignores a
+# string's case there, which no case here can show
+# (docs.github.com/en/actions/reference/workflows-and-actions/expressions).
+commenter_if="$(yq -e -r '.jobs.commenter.if' "$WORKFLOW_FILE")"
+review_if="$(yq -e -r '.jobs.claude-review.if' "$WORKFLOW_FILE")"
+[[ "$(yq -e -r '.jobs.claude-review.needs' "$WORKFLOW_FILE")" == commenter ]] ||
+    fail "the review does not wait for the commenter job"
+assert_gate() {
+    local want="$1" name="$2" event_name="$3" event="$4" got
+    got="$(COMMENTER_IF="$commenter_if" REVIEW_IF="$review_if" EVENT_NAME="$event_name" EVENT="$event" PERMISSION="${5:-}" node -e '
+        const github = { repository: "org/repo", event_name: process.env.EVENT_NAME, event: JSON.parse(process.env.EVENT) };
+        const cancelled = () => false;
+        const holds = (condition) => eval(condition.replace(/\b[a-z_]+(\.[a-z_]+)+/g, (path) => "(" + path.replaceAll(".", "?.") + " ?? \"\")"));
+        const started = holds(process.env.COMMENTER_IF);
+        const needs = { commenter: { outputs: started ? { permission: process.env.PERMISSION } : {} } };
+        const statusCheckPasses = /\b(always|cancelled|failure)\(\)/.test(process.env.REVIEW_IF) || started;
+        console.log(statusCheckPasses && holds(process.env.REVIEW_IF) ? "run" : "skip");')" || fail "gate $name: a condition did not evaluate"
+    [[ "$got" == "$want" ]] || fail "gate $name: the review would $got, want $want"
+}
+# pr_event <head repo> <author type> <draft>
+pr_event() {
+    jq -nc --arg repo "$1" --arg type "$2" --argjson draft "$3" \
+        '{pull_request: {head: {repo: {full_name: $repo}}, user: {type: $type}, draft: $draft}}'
+}
+assert_gate run "own branch" pull_request "$(pr_event org/repo User false)"
+assert_gate skip fork pull_request "$(pr_event fork/repo User false)"
+assert_gate skip bot pull_request "$(pr_event org/repo Bot false)"
+assert_gate skip draft pull_request "$(pr_event org/repo User true)"
+# comment_event <body> [whether on a PR, whose issue alone has the pull_request
+# key, default true]
+comment_event() {
+    jq -nc --arg body "$1" --argjson pr "${2:-true}" \
+        '{comment: {body: $body}, issue: ({number: 7} + if $pr then {pull_request: {}} else {} end)}'
+}
+assert_gate run "an admin's command" issue_comment "$(comment_event /claude-review)" admin
+assert_gate skip "a writer's command" issue_comment "$(comment_event /claude-review)" write
+assert_gate skip "a command whose lookup failed" issue_comment "$(comment_event /claude-review)"
+assert_gate skip "another comment" issue_comment "$(comment_event 'then /claude-review it')" admin
+assert_gate skip "command on an issue" issue_comment "$(comment_event /claude-review false)" admin
 
 # Serves $PAGES/<kind>.<n>.json in page order, each through --jq as gh does,
 # and only page 1 without --paginate; anything else is a call no step may
@@ -43,6 +88,7 @@ gh() {
     "repos/$GITHUB_REPOSITORY/pulls/$PR/comments?per_page=100") kind=comments ;;
     "repos/$GITHUB_REPOSITORY/issues/$PR/events?per_page=100") kind=events ;;
     "repos/$GITHUB_REPOSITORY/pulls/$PR") kind=pull ;;
+    "repos/$GITHUB_REPOSITORY/collaborators/${COMMENTER:-}/permission") kind=permission ;;
     *) echo "gh stub: unexpected path $path" >&2; return 1 ;;
     esac
     local page=1
@@ -323,6 +369,38 @@ judged 9 | page reviews 1
 edit body 'the edit re-run'
 title='a later title'
 assert_edited edit-rerun-other-field none
+
+# The PR a run judges: its event's as the event carries it, since a re-run's
+# check is on that head, or the live one when a comment names only the number.
+pr_script="$(yq -e -r '.jobs.claude-review.steps[] | select(.id == "pr") | .run' "$WORKFLOW_FILE")"
+assert_pr() {
+    local name="$1" event="$2" want="$3" got
+    : >"$work/$name.out"
+    echo "$event" >"$work/$name.event"
+    PAGES="$PAGES" GITHUB_REPOSITORY=org/repo PR=7 GITHUB_EVENT_PATH="$work/$name.event" GITHUB_OUTPUT="$work/$name.out" \
+        bash --noprofile --norc -eo pipefail -c "$pr_script" || fail "$name: the step failed"
+    got="$(tr '\n' ' ' <"$work/$name.out")"
+    [[ "$got" == "$want" ]] || fail "$name: outputs '$got', want '$want'"
+}
+pull() { jq -nc --arg b "$1" --arg h "$2" '{number: 7, base: {ref: "main", sha: $b}, head: {sha: $h}}'; }
+new_case pr-event
+pull live-base live-head >"$PAGES/pull.1.json"
+assert_pr pr-event "$(jq -nc --argjson pr "$(pull base head)" '{pull_request: $pr}')" 'number=7 base_ref=main base_sha=base head=head '
+new_case pr-comment
+pull live-base live-head >"$PAGES/pull.1.json"
+assert_pr pr-comment "$(comment_event /claude-review)" 'number=7 base_ref=main base_sha=live-base head=live-head '
+
+# The commenter job's output, which the review's condition above reads.
+# shellcheck disable=SC2016 # a workflow expression, compared as text
+[[ "$(yq -e -r '.jobs.commenter.outputs.permission' "$WORKFLOW_FILE")" == '${{ steps.permission.outputs.permission }}' ]] ||
+    fail "the commenter job does not output its step's permission"
+commenter_script="$(yq -e -r '.jobs.commenter.steps[] | select(.id == "permission") | .run' "$WORKFLOW_FILE")"
+new_case commenter
+echo '{"permission": "write"}' >"$PAGES/permission.1.json"
+: >"$work/commenter.out"
+PAGES="$PAGES" GITHUB_REPOSITORY=org/repo PR=7 COMMENTER=someone GITHUB_OUTPUT="$work/commenter.out" \
+    bash --noprofile --norc -e -c "$commenter_script" || fail "the commenter step failed"
+[[ "$(<"$work/commenter.out")" == permission=write ]] || fail "the commenter step wrote '$(<"$work/commenter.out")'"
 
 # The diff step, over a real repo: base b, the PR's commits p1 and p2, then a
 # merge of the base's next commit b2, resolving their conflict in a; the base
