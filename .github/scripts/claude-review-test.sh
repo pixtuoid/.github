@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# claude-review.yml's scope, diff and verdict steps against fixtures, and the
-# JSON its claude_args carries; run from the repo root.
+# claude-review.yml's `if:` and shell steps against fixtures, and the JSON its
+# claude_args carries; run from the repo root.
 set -euo pipefail
 
 fail() {
@@ -22,8 +22,10 @@ run_minutes="$(yq -e -r "$step | .env.RUN_MINUTES" "$WORKFLOW_FILE")"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
-# Whether the job runs for an event. GitHub's operators here are JavaScript's,
-# but reading a property of null is null there, hence each `?.`.
+# Whether the job runs for an event, its condition evaluated as JavaScript. In
+# GitHub's expressions a property of null is null, hence each `?.`, and `==`
+# ignores a string's case, which no case here can show
+# (docs.github.com/en/actions/reference/workflows-and-actions/expressions).
 gate="$(yq -e -r '.jobs.claude-review.if' "$WORKFLOW_FILE")"
 assert_gate() {
     local want="$1" label="$2" name="$3" event="$4" got
