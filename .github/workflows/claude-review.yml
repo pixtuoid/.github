@@ -7,8 +7,9 @@ name: claude-review
 on:
   workflow_call:
     secrets:
-      # A fork's or Dependabot's `pull_request` run passes it empty; the job's
-      # `if:` skips those runs, which a required secret could fail first.
+      # A fork's or Dependabot's `pull_request` run passes it empty, as the
+      # `claude-review` job's comment cites; that job's `if:` skips those runs,
+      # which a required secret could fail first.
       CLAUDE_CODE_OAUTH_TOKEN:
         required: false
 
@@ -16,7 +17,9 @@ permissions: {}
 
 jobs:
   # An org owner's `/claude-review` comment reviews any PR, a fork's included: its
-  # run has the secret, and the review executes nothing it checks out. A job of
+  # run is on this repo's default branch
+  # (docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#issue_comment),
+  # so it has the secret, and the review executes nothing it checks out. A job of
   # its own, so that a comment it refuses never enters the review's concurrency
   # group, where it would take the place of a waiting run.
   commenter:
@@ -51,14 +54,17 @@ jobs:
     # (docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idneeds),
     # and `always()` would outlast a cancellation
     # (docs.github.com/en/actions/reference/workflows-and-actions/workflow-cancellation).
-    # A comment run's check is on the default branch, never the PR
-    # (docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#issue_comment).
     #
-    # A fork's own run gets no secret, nor does Dependabot's, and a skipped job
-    # reports success to a required check, so such a PR is a human's merge. The
-    # PR's author decides, not `github.actor`, the last pusher: a bot's push
-    # onto a human's PR runs the job, which then fails closed, since the action
-    # refuses a non-User actor (src/github/validation/actor.ts).
+    # A fork's own run gets no secret
+    # (docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflows-in-forked-repositories),
+    # nor does Dependabot's
+    # (docs.github.com/en/code-security/reference/supply-chain-security/dependabot-on-actions),
+    # and a skipped job reports success to a required check
+    # (docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-jobs-with-conditions),
+    # so such a PR is a human's merge. The PR's author decides, not
+    # `github.actor`, the last pusher: a bot's push onto a human's PR runs the
+    # job, which then fails closed, since the action refuses a non-User actor
+    # (src/github/validation/actor.ts).
     needs: commenter
     if: >-
       !cancelled()
@@ -84,8 +90,11 @@ jobs:
       - name: Note when this run started
         id: start
         run: echo "at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >>"$GITHUB_OUTPUT"
-      # A re-run keeps its event, so an event's own PR gives the head its check
-      # is on; a comment's names the PR by number alone.
+      # A re-run keeps its event's commit
+      # (docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs),
+      # so an event's own PR gives the head its check is on; a comment's event
+      # carries no PR object, only the number
+      # (docs.github.com/en/webhooks/webhook-events-and-payloads#issue_comment).
       - name: Name the PR's base and head
         id: pr
         env:
@@ -328,8 +337,8 @@ jobs:
           # The prompt's line on config names those of the files the action can
           # replace that these repos can hold (its docs/security.md at the version
           # above, "Which files come from the base branch on pull requests"). The
-          # GitHub MCP server that version runs finds a file
-          # by `ref` and reads it by `sha` (github/github-mcp-server@23fa0dd,
+          # GitHub MCP server that version runs finds a file by `ref` and reads it
+          # by `sha` (github/github-mcp-server@23fa0dd,
           # pkg/github/repositories.go:538-569), so a file the PR adds needs both.
           prompt: |
             Review pull request #${{ steps.pr.outputs.number }} of ${{ github.repository }}: base ${{ steps.pr.outputs.base_sha }}, head ${{ steps.pr.outputs.head }}, checked out here.
