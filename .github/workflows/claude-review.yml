@@ -49,7 +49,7 @@ jobs:
     steps:
       # An org owner is an admin of each of its repos
       # (docs.github.com/en/organizations/managing-user-access-to-your-organizations-repositories/managing-repository-roles/repository-roles-for-an-organization).
-      # So is a member granted it on this one, whom the endpoint can't tell apart
+      # So is anyone granted it on this one, whom the endpoint can't tell apart
       # (docs.github.com/en/rest/collaborators/collaborators#get-repository-permissions-for-a-user).
       - name: Admit only an admin's comment
         id: commenter
