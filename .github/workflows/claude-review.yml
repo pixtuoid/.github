@@ -20,8 +20,9 @@ jobs:
   # run is on this repo's default branch
   # (docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#issue_comment),
   # so it has the secret, and the review executes nothing it checks out. A job of
-  # its own, so that a comment it refuses never enters the review's concurrency
-  # group, where it would take the place of a waiting run.
+  # its own, so that a refused comment never enters the review's concurrency
+  # group, where it would take the place of a waiting run. It only reports the
+  # permission: failing would let anyone turn the default branch red.
   commenter:
     if: >-
       github.event_name == 'issue_comment'
@@ -30,24 +31,22 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
+    outputs:
+      permission: ${{ steps.permission.outputs.permission }}
     steps:
-      # An org owner is an admin of each of its repos
+      # The review's `if:` admits an admin, as an org owner is of each of its repos
       # (docs.github.com/en/organizations/managing-user-access-to-your-organizations-repositories/managing-repository-roles/repository-roles-for-an-organization).
       # So is anyone granted it on this one, whom the endpoint can't tell apart
       # (docs.github.com/en/rest/collaborators/collaborators#get-repository-permissions-for-a-user).
       # `author_association` tells less: it reads MEMBER for any member, and
       # CONTRIBUTOR for an owner whose membership is private
       # (github.com/marcusquinn/aidevops/issues/34644).
-      - name: Admit only an admin's comment
+      - name: Read the commenter's permission
+        id: permission
         env:
           GH_TOKEN: ${{ github.token }}
           COMMENTER: ${{ github.event.comment.user.login }}
-        run: |
-          permission="$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$COMMENTER/permission" --jq .permission)"
-          if [[ "$permission" != admin ]]; then
-            echo "::error::only an admin starts a review by comment; $COMMENTER has '$permission' here"
-            exit 1
-          fi
+        run: gh api "repos/$GITHUB_REPOSITORY/collaborators/$COMMENTER/permission" --jq '"permission=\(.permission)"' >>"$GITHUB_OUTPUT"
 
   claude-review:
     # Without `!cancelled()` a skipped `commenter` would skip a PR's own review
@@ -68,7 +67,7 @@ jobs:
     needs: commenter
     if: >-
       !cancelled()
-      && (needs.commenter.result == 'success'
+      && (needs.commenter.outputs.permission == 'admin'
       || (github.event.pull_request.head.repo.full_name == github.repository
       && github.event.pull_request.user.type != 'Bot'
       && !github.event.pull_request.draft))
