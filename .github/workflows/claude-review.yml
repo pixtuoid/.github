@@ -15,54 +15,69 @@ on:
 permissions: {}
 
 jobs:
-  claude-review:
-    # An org owner's `/claude-review` comment reviews any PR, a fork's included:
-    # its run has the secret, and nothing here executes the head it checks out.
-    # The first step admits the owner, since `author_association` can't: it reads
-    # MEMBER for any member, and CONTRIBUTOR for an owner whose membership is
-    # private (github.com/marcusquinn/aidevops/issues/34644). That run's check is
-    # on the default branch, never the PR (docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#issue_comment).
-    #
-    # A fork's own run gets no secret, nor does Dependabot's, and a skipped job
-    # reports success to a required check, so such a PR is a human's merge. The
-    # PR's author decides, not `github.actor`, the last pusher: a bot's push
-    # onto a human's PR runs the job, which then fails closed, since the action
-    # refuses a non-User actor (src/github/validation/actor.ts).
+  # An org owner's `/claude-review` comment reviews any PR, a fork's included: its
+  # run has the secret, and the review executes nothing it checks out. A job of
+  # its own, so that a comment it refuses never enters the review's concurrency
+  # group, where it would take the place of a waiting run.
+  commenter:
     if: >-
-      (github.event_name == 'issue_comment'
+      github.event_name == 'issue_comment'
       && github.event.issue.pull_request
-      && github.event.comment.body == '/claude-review')
-      || (github.event.pull_request.head.repo.full_name == github.repository
-      && github.event.pull_request.user.type != 'Bot'
-      && !github.event.pull_request.draft)
+      && github.event.comment.body == '/claude-review'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    concurrency:
-      group: claude-review-${{ github.repository }}-${{ github.event.pull_request.number || github.event.issue.number }}
-      # A comment waits instead: anyone can post one, and cancelling the PR's own
-      # run would leave its required check cancelled. It still replaces a run that
-      # is itself waiting (docs.github.com/en/actions/concepts/workflows-and-actions/concurrency).
-      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-    permissions:
-      contents: read
-      pull-requests: write
+    timeout-minutes: 5
+    permissions: {}
     steps:
       # An org owner is an admin of each of its repos
       # (docs.github.com/en/organizations/managing-user-access-to-your-organizations-repositories/managing-repository-roles/repository-roles-for-an-organization).
       # So is anyone granted it on this one, whom the endpoint can't tell apart
       # (docs.github.com/en/rest/collaborators/collaborators#get-repository-permissions-for-a-user).
+      # `author_association` tells less: it reads MEMBER for any member, and
+      # CONTRIBUTOR for an owner whose membership is private
+      # (github.com/marcusquinn/aidevops/issues/34644).
       - name: Admit only an admin's comment
-        id: commenter
-        if: github.event_name == 'issue_comment'
         env:
           GH_TOKEN: ${{ github.token }}
           COMMENTER: ${{ github.event.comment.user.login }}
         run: |
           permission="$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$COMMENTER/permission" --jq .permission)"
           if [[ "$permission" != admin ]]; then
-            echo "::error::only an org owner starts a review by comment; $COMMENTER has '$permission' here"
+            echo "::error::only an admin starts a review by comment; $COMMENTER has '$permission' here"
             exit 1
           fi
+
+  claude-review:
+    # Without `!cancelled()` a skipped `commenter` would skip a PR's own review
+    # (docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idneeds),
+    # and `always()` would outlast a cancellation
+    # (docs.github.com/en/actions/reference/workflows-and-actions/workflow-cancellation).
+    # A comment run's check is on the default branch, never the PR
+    # (docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#issue_comment).
+    #
+    # A fork's own run gets no secret, nor does Dependabot's, and a skipped job
+    # reports success to a required check, so such a PR is a human's merge. The
+    # PR's author decides, not `github.actor`, the last pusher: a bot's push
+    # onto a human's PR runs the job, which then fails closed, since the action
+    # refuses a non-User actor (src/github/validation/actor.ts).
+    needs: commenter
+    if: >-
+      !cancelled()
+      && (needs.commenter.result == 'success'
+      || (github.event.pull_request.head.repo.full_name == github.repository
+      && github.event.pull_request.user.type != 'Bot'
+      && !github.event.pull_request.draft))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: claude-review-${{ github.repository }}-${{ github.event.pull_request.number || github.event.issue.number }}
+      # A comment waits instead: cancelling the PR's own run would leave its
+      # required check cancelled. It still replaces a run that is itself waiting
+      # (docs.github.com/en/actions/concepts/workflows-and-actions/concurrency).
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
       # An earlier run's review at the same head must not pass this run, so
       # the verdict step counts only reviews submitted after this, in UTC as
       # the API's timestamps are (docs.github.com/en/rest/using-the-rest-api/timezones-and-the-rest-api).
@@ -310,9 +325,10 @@ jobs:
           # the session ends (the action's action.yml), past the summary the
           # verdict step needs as the newest review.
           classify_inline_comments: false
-          # Its config line lists the files the action can replace, at the version
-          # above (its docs/security.md, "Which files come from the base branch on
-          # pull requests"). The GitHub MCP server that version runs finds a file
+          # The prompt's line on config names those of the files the action can
+          # replace that these repos can hold (its docs/security.md at the version
+          # above, "Which files come from the base branch on pull requests"). The
+          # GitHub MCP server that version runs finds a file
           # by `ref` and reads it by `sha` (github/github-mcp-server@23fa0dd,
           # pkg/github/repositories.go:538-569), so a file the PR adds needs both.
           prompt: |
