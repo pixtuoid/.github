@@ -22,6 +22,37 @@ run_minutes="$(yq -e -r "$step | .env.RUN_MINUTES" "$WORKFLOW_FILE")"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
+# Whether the job runs for an event. GitHub's operators here are JavaScript's,
+# but reading a property of null is null there, hence each `?.`.
+gate="$(yq -e -r '.jobs.claude-review.if' "$WORKFLOW_FILE")"
+assert_gate() {
+    local want="$1" label="$2" name="$3" event="$4" got
+    got="$(GATE="$gate" NAME="$name" EVENT="$event" node -e '
+        const github = { repository: "org/repo", event_name: process.env.NAME, event: JSON.parse(process.env.EVENT) };
+        console.log(eval(process.env.GATE.replace(/\.(?=[a-z_])/g, "?.")) ? "run" : "skip");')" || fail "gate $label: the condition did not evaluate"
+    [[ "$got" == "$want" ]] || fail "gate $label: the job would $got, want $want"
+}
+# pr_event <head repo> <author type> <draft>
+pr_event() {
+    jq -nc --arg repo "$1" --arg type "$2" --argjson draft "$3" \
+        '{pull_request: {head: {repo: {full_name: $repo}}, user: {type: $type}, draft: $draft}}'
+}
+assert_gate run "own branch" pull_request "$(pr_event org/repo User false)"
+assert_gate skip fork pull_request "$(pr_event fork/repo User false)"
+assert_gate skip bot pull_request "$(pr_event org/repo Bot false)"
+assert_gate skip draft pull_request "$(pr_event org/repo User true)"
+# comment_event <user id> <body> [whether on a PR, whose issue alone has the
+# pull_request key, default true]
+comment_event() {
+    jq -nc --argjson id "$1" --arg body "$2" --argjson pr "${3:-true}" \
+        '{comment: {user: {id: $id}, body: $body}, issue: ({number: 7} + if $pr then {pull_request: {}} else {} end)}'
+}
+owner=39482599 # gh api users/IvanWng97 --jq .id
+assert_gate run "owner's command" issue_comment "$(comment_event "$owner" /claude-review)"
+assert_gate skip "another user's command" issue_comment "$(comment_event 1 /claude-review)"
+assert_gate skip "owner's other comment" issue_comment "$(comment_event "$owner" 'then /claude-review it')"
+assert_gate skip "command on an issue" issue_comment "$(comment_event "$owner" /claude-review false)"
+
 # Serves $PAGES/<kind>.<n>.json in page order, each through --jq as gh does,
 # and only page 1 without --paginate; anything else is a call no step may
 # make.
@@ -323,6 +354,26 @@ judged 9 | page reviews 1
 edit body 'the edit re-run'
 title='a later title'
 assert_edited edit-rerun-other-field none
+
+# The PR a run judges: its event's as the event carries it, since a re-run's
+# check is on that head, or the live one when a comment names only the number.
+pr_script="$(yq -e -r '.jobs.claude-review.steps[] | select(.id == "pr") | .run' "$WORKFLOW_FILE")"
+assert_pr() {
+    local name="$1" event="$2" want="$3" got
+    : >"$work/$name.out"
+    echo "$event" >"$work/$name.event"
+    PAGES="$PAGES" GITHUB_REPOSITORY=org/repo PR=7 GITHUB_EVENT_PATH="$work/$name.event" GITHUB_OUTPUT="$work/$name.out" \
+        bash --noprofile --norc -eo pipefail -c "$pr_script" || fail "$name: the step failed"
+    got="$(tr '\n' ' ' <"$work/$name.out")"
+    [[ "$got" == "$want" ]] || fail "$name: outputs '$got', want '$want'"
+}
+pull() { jq -nc --arg b "$1" --arg h "$2" '{number: 7, base: {ref: "main", sha: $b}, head: {sha: $h}}'; }
+new_case pr-event
+pull live-base live-head >"$PAGES/pull.1.json"
+assert_pr pr-event "$(jq -nc --argjson pr "$(pull base head)" '{pull_request: $pr}')" 'number=7 base_ref=main base_sha=base head=head '
+new_case pr-comment
+pull live-base live-head >"$PAGES/pull.1.json"
+assert_pr pr-comment "$(comment_event "$owner" /claude-review)" 'number=7 base_ref=main base_sha=live-base head=live-head '
 
 # The diff step, over a real repo: base b, the PR's commits p1 and p2, then a
 # merge of the base's next commit b2, resolving their conflict in a; the base
