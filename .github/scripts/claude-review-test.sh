@@ -47,7 +47,7 @@ assert_gate skip draft pull_request "$(pr_event org/repo User true)"
 # key, default true]
 comment_event() {
     jq -nc --arg body "$1" --argjson pr "${2:-true}" \
-        '{comment: {author_association: "CONTRIBUTOR", body: $body}, issue: ({number: 7} + if $pr then {pull_request: {}} else {} end)}'
+        '{comment: {body: $body}, issue: ({number: 7} + if $pr then {pull_request: {}} else {} end)}'
 }
 assert_gate run "command on a PR" issue_comment "$(comment_event /claude-review)"
 assert_gate skip "another comment" issue_comment "$(comment_event 'then /claude-review it')"
@@ -379,6 +379,8 @@ assert_pr pr-comment "$(comment_event /claude-review)" 'number=7 base_ref=main b
 # The commenter step, first so that nothing runs for a commenter who is no admin.
 commenter_script="$(yq -e -r '.jobs.claude-review.steps[0] | select(.id == "commenter") | .run' "$WORKFLOW_FILE")" ||
     fail "the job's first step is not the commenter's"
+[[ "$(yq -e -r '.jobs.claude-review.steps[0].if' "$WORKFLOW_FILE")" == "github.event_name == 'issue_comment'" ]] ||
+    fail "the commenter step does not run for every comment"
 # assert_commenter <admitted|refused> <permission, empty for none served>
 assert_commenter() {
     local want="$1" permission="$2" got=refused
