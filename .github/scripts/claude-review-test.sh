@@ -43,16 +43,15 @@ assert_gate run "own branch" pull_request "$(pr_event org/repo User false)"
 assert_gate skip fork pull_request "$(pr_event fork/repo User false)"
 assert_gate skip bot pull_request "$(pr_event org/repo Bot false)"
 assert_gate skip draft pull_request "$(pr_event org/repo User true)"
-# comment_event <author_association> <body> [whether on a PR, whose issue alone
-# has the pull_request key, default true]
+# comment_event <body> [whether on a PR, whose issue alone has the pull_request
+# key, default true]
 comment_event() {
-    jq -nc --arg by "$1" --arg body "$2" --argjson pr "${3:-true}" \
-        '{comment: {author_association: $by, body: $body}, issue: ({number: 7} + if $pr then {pull_request: {}} else {} end)}'
+    jq -nc --arg body "$1" --argjson pr "${2:-true}" \
+        '{comment: {author_association: "CONTRIBUTOR", body: $body}, issue: ({number: 7} + if $pr then {pull_request: {}} else {} end)}'
 }
-assert_gate run "a member's command" issue_comment "$(comment_event MEMBER /claude-review)"
-assert_gate skip "an outsider's command" issue_comment "$(comment_event CONTRIBUTOR /claude-review)"
-assert_gate skip "a member's other comment" issue_comment "$(comment_event MEMBER 'then /claude-review it')"
-assert_gate skip "command on an issue" issue_comment "$(comment_event MEMBER /claude-review false)"
+assert_gate run "command on a PR" issue_comment "$(comment_event /claude-review)"
+assert_gate skip "another comment" issue_comment "$(comment_event 'then /claude-review it')"
+assert_gate skip "command on an issue" issue_comment "$(comment_event /claude-review false)"
 
 # Serves $PAGES/<kind>.<n>.json in page order, each through --jq as gh does,
 # and only page 1 without --paginate; anything else is a call no step may
@@ -375,9 +374,9 @@ pull live-base live-head >"$PAGES/pull.1.json"
 assert_pr pr-event "$(jq -nc --argjson pr "$(pull base head)" '{pull_request: $pr}')" 'number=7 base_ref=main base_sha=base head=head '
 new_case pr-comment
 pull live-base live-head >"$PAGES/pull.1.json"
-assert_pr pr-comment "$(comment_event MEMBER /claude-review)" 'number=7 base_ref=main base_sha=live-base head=live-head '
+assert_pr pr-comment "$(comment_event /claude-review)" 'number=7 base_ref=main base_sha=live-base head=live-head '
 
-# The commenter step, first so that nothing runs for a member who is no admin.
+# The commenter step, first so that nothing runs for a commenter who is no admin.
 commenter_script="$(yq -e -r '.jobs.claude-review.steps[0] | select(.id == "commenter") | .run' "$WORKFLOW_FILE")" ||
     fail "the job's first step is not the commenter's"
 # assert_commenter <admitted|refused> <permission, empty for none served>
