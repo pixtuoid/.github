@@ -16,12 +16,13 @@ permissions: {}
 
 jobs:
   claude-review:
-    # The owner's `/claude-review` comment reviews any PR, a fork's included: its
-    # run has the secret, and nothing here executes the head it checks out. By id,
-    # since `author_association` calls an org repo's owner a MEMBER, as it would
-    # any other member (docs.github.com/en/graphql/reference/issues,
-    # CommentAuthorAssociation). That run's check is on the default branch, never
-    # the PR (docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#issue_comment).
+    # An org owner's `/claude-review` comment reviews any PR, a fork's included:
+    # its run has the secret, and nothing here executes the head it checks out.
+    # `author_association` calls an org's owner a MEMBER, as it does any member
+    # (docs.github.com/en/graphql/reference/issues, CommentAuthorAssociation), so
+    # the first step tells them apart; here it keeps an outsider's comment from
+    # cancelling a review. That run's check is on the default branch, never the
+    # PR (docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#issue_comment).
     #
     # A fork's own run gets no secret, nor does Dependabot's, and a skipped job
     # reports success to a required check, so such a PR is a human's merge. The
@@ -31,7 +32,7 @@ jobs:
     if: >-
       (github.event_name == 'issue_comment'
       && github.event.issue.pull_request
-      && github.event.comment.user.id == 39482599
+      && github.event.comment.author_association == 'MEMBER'
       && github.event.comment.body == '/claude-review')
       || (github.event.pull_request.head.repo.full_name == github.repository
       && github.event.pull_request.user.type != 'Bot'
@@ -45,6 +46,21 @@ jobs:
       contents: read
       pull-requests: write
     steps:
+      # An org owner is an admin of each of its repos. The job's token can't read
+      # an org role, so a member made this repo's admin passes too
+      # (docs.github.com/en/rest/collaborators/collaborators#get-repository-permissions-for-a-user).
+      - name: Admit only an admin's comment
+        id: commenter
+        if: github.event_name == 'issue_comment'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMENTER: ${{ github.event.comment.user.login }}
+        run: |
+          permission="$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$COMMENTER/permission" --jq .permission)"
+          if [[ "$permission" != admin ]]; then
+            echo "::error::only an org owner starts a review by comment; $COMMENTER has '$permission' here"
+            exit 1
+          fi
       # An earlier run's review at the same head must not pass this run, so
       # the verdict step counts only reviews submitted after this, in UTC as
       # the API's timestamps are (docs.github.com/en/rest/using-the-rest-api/timezones-and-the-rest-api).
@@ -285,7 +301,7 @@ jobs:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           # The job's token, so neither the Claude GitHub App nor id-token.
           github_token: ${{ github.token }}
-          # The job's `if:` admits a fork's PR only on the owner's comment.
+          # The job admits a fork's PR only on an org owner's comment.
           allow_fork_prs: "true"
           # Buffering screens out probe comments, and only this prompt posts.
           # It also holds each inline comment not sent with confirmed=true until
