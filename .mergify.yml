@@ -56,8 +56,8 @@ defaults:
 # button where the repo's squash setting asks for them. GitHub runs no push
 # workflow for a commit whose message holds a skip marker
 # (docs.github.com/en/actions/how-tos/manage-workflow-runs/skip-workflow-runs).
-# A protection keeps the PR out of the queue and fails a check on it, which
-# stops the button only where the repo requires that check
+# A Mergify merge protection keeps the PR out of the queue and fails a check on
+# it, which stops the button only where the repo requires that check
 # (docs.mergify.com/merge-protections).
 merge_protections:
   - name: main's workflows run
