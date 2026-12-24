@@ -47,15 +47,29 @@ defaults:
           - check-success = claude-review / claude-review
           - check-skipped = claude-review / claude-review
       - "#review-threads-unresolved = 0"
-      # `commit_message_format` puts both in main's commit, and GitHub runs no
-      # push workflow for a commit whose message holds one of these
-      # (docs.github.com/en/actions/how-tos/manage-workflow-runs/skip-workflow-runs).
-      - -title ~= (?i)\[(skip ci|ci skip|no ci|skip actions|actions skip)\]
-      - -body ~= (?i)\[(skip ci|ci skip|no ci|skip actions|actions skip)\]|skip-checks:\s*true
     # "a pull request that does not satisfy them is not merged, directly or
     # otherwise" (docs.mergify.com/merge-queue/direct-merge).
     merge_conditions:
       - check-success = ci-gate
+
+# Either merge puts the PR's title and body in main's commit, the queue's by
+# `commit_message_format` and GitHub's button by the repo's own squash setting,
+# and GitHub runs no push workflow for a commit whose message holds one of these
+# (docs.github.com/en/actions/how-tos/manage-workflow-runs/skip-workflow-runs).
+# A protection holds the queue and turns the button's check red, where a queue
+# condition holds the queue alone (docs.mergify.com/merge-protections).
+merge_protections:
+  - name: main's workflows run
+    if:
+      - base = main
+    success_conditions:
+      - -title ~= (?i)\[(skip ci|ci skip|no ci|skip actions|actions skip)\]
+      # The button keeps the body's HTML comments, which `body` leaves out.
+      - -body-raw ~= (?i)\[(skip ci|ci skip|no ci|skip actions|actions skip)\]|skip-checks:\s*true
+
+merge_protections_settings:
+  # The rule applies to every PR, and its comment would sit on each one.
+  post_comment: false
 
 queue_rules:
   - name: default
