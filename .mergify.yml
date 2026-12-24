@@ -47,6 +47,11 @@ defaults:
           - check-success = claude-review / claude-review
           - check-skipped = claude-review / claude-review
       - "#review-threads-unresolved = 0"
+      # A commit whose message holds one of these gets no push workflow
+      # (docs.github.com/en/actions/how-tos/manage-workflow-runs/skip-workflow-runs),
+      # and main's takes the PR's title and body.
+      - -title ~= (?i)\[(skip ci|ci skip|no ci|skip actions|actions skip)\]
+      - -body-raw ~= (?i)\[(skip ci|ci skip|no ci|skip actions|actions skip)\]|skip-checks:\s*true
     # "a pull request that does not satisfy them is not merged, directly or
     # otherwise" (docs.mergify.com/merge-queue/direct-merge).
     merge_conditions:
