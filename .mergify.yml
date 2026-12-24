@@ -54,10 +54,10 @@ defaults:
 
 # The queue puts the PR's title and body in main's commit, and so does GitHub's
 # button where the repo's squash setting asks for them. GitHub runs no push
-# workflow for a commit whose message holds one of these
+# workflow for a commit whose message holds a skip marker
 # (docs.github.com/en/actions/how-tos/manage-workflow-runs/skip-workflow-runs).
 # A protection keeps the PR out of the queue and fails a check on it, which
-# stops the button only where a ruleset requires that check
+# stops the button only where the repo requires that check
 # (docs.mergify.com/merge-protections).
 merge_protections:
   - name: main's workflows run
