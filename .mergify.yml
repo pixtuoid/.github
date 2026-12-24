@@ -52,23 +52,25 @@ defaults:
     merge_conditions:
       - check-success = ci-gate
 
-# Either merge puts the PR's title and body in main's commit, the queue's by
-# `commit_message_format` and GitHub's button by the repo's own squash setting,
-# and GitHub runs no push workflow for a commit whose message holds one of these
+# The queue puts the PR's title and body in main's commit, and so does GitHub's
+# button where the repo's squash setting asks for them. GitHub runs no push
+# workflow for a commit whose message holds one of these
 # (docs.github.com/en/actions/how-tos/manage-workflow-runs/skip-workflow-runs).
-# A protection holds the queue and turns the button's check red, where a queue
-# condition holds the queue alone (docs.mergify.com/merge-protections).
+# A protection keeps the PR out of the queue and fails a check on it, which
+# stops the button only where a ruleset requires that check
+# (docs.mergify.com/merge-protections).
 merge_protections:
   - name: main's workflows run
     if:
       - base = main
     success_conditions:
       - -title ~= (?i)\[(skip ci|ci skip|no ci|skip actions|actions skip)\]
-      # The button keeps the body's HTML comments, which `body` leaves out.
+      # `body` leaves out HTML comments (docs.mergify.com/configuration/conditions),
+      # and the button keeps them in the commit (pixtuoid/pixtuoid@621a2779).
       - -body-raw ~= (?i)\[(skip ci|ci skip|no ci|skip actions|actions skip)\]|skip-checks:\s*true
 
 merge_protections_settings:
-  # The rule applies to every PR, and its comment would sit on each one.
+  # The rule applies to every PR into main, and its comment would sit on each.
   post_comment: false
 
 queue_rules:
