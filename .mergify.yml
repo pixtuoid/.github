@@ -2,8 +2,8 @@
 # (docs.mergify.com/configuration/sharing). The session that opened a PR
 # queues it (org-rules.md, Git), since no condition can confirm a finding.
 merge_queue:
-  # One pixtuoid push's CI alone needs more than the 20 jobs the org's runners
-  # take at once (docs.github.com/en/actions/reference/limits; pixtuoid's AGENTS.md).
+  # One pixtuoid queue draft, which runs the full tier, alone queues more jobs than
+  # the org's runners take at once (docs.github.com/en/actions/reference/limits).
   max_parallel_checks: 1
   # Its checkbox would queue a PR without that session's `@mergifyio queue`.
   queue_controls_comment: false
