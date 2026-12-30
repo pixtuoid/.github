@@ -556,23 +556,24 @@ grep -q ' v:' "$(units_of two)" && fail "diff two: an untouched file came back"
 repo="$work/generated"
 git init -q -b main "$repo"
 mkdir "$repo/rec"
-printf '%s\n' 'rec/** linguist-generated' 'rec/by-hand -linguist-generated' >"$repo/.gitattributes"
+printf '%s\n' 'rec/** linguist-generated' 'rec/by-hand -linguist-generated' \
+    'lock linguist-generated=true' 'off linguist-generated=false' >"$repo/.gitattributes"
 seq 30 >"$repo/rec/old"
 g add .gitattributes rec && g commit -qm b && g update-ref refs/remotes/origin/main main
 g switch -qc pr
 g mv rec/old moved && sed -i.bak 's/^15$/fifteen/' "$repo/moved" && rm "$repo/moved.bak" && g add moved
-for f in "rec/a b" rec/by-hand src; do echo "$f" >"$repo/$f"; done
-g add rec src && g commit -qm one && one="$(g rev-parse HEAD)"
+for f in "rec/a b" rec/by-hand lock off src; do echo "$f" >"$repo/$f"; done
+g add rec lock off src && g commit -qm one && one="$(g rev-parse HEAD)"
 run_diff generated "$one" </dev/null
-[[ "$(paths generated)" == "moved rec/by-hand src " ]] ||
+[[ "$(paths generated)" == "moved off rec/by-hand src " ]] ||
     fail "diff generated: want no unit of a file the base marks generated, got: $(paths generated)"
 grep -q ' moved:+12,7$' "$(units_of generated)" || fail "diff generated: a moved file's unit is no hunk of the whole diff"
 grep -qx '+rec/a b' "$(whole_of generated)" || fail "diff generated: the whole diff lacks a generated file's hunk"
 g switch -q main && g rm -q .gitattributes && g commit -qm unmark && g update-ref refs/remotes/origin/main main
 g switch -q pr && g merge -q --no-edit main
 verdict "$one" false | run_diff unmarked "$(g rev-parse HEAD)"
-[[ "$(paths unmarked)" == "rec/a b " ]] ||
-    fail "diff unmarked: want the file the base unmarked since a complete review, got: $(paths unmarked)"
+[[ "$(paths unmarked)" == "lock rec/a b " ]] ||
+    fail "diff unmarked: want the files the base unmarked since a complete review, got: $(paths unmarked)"
 
 # claude-code-action splits claude_args like a shell before the CLI reads
 # --settings and --agents as JSON, and review.yml runs this workflow from main,

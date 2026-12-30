@@ -284,7 +284,8 @@ jobs:
                 # (docs.github.com/en/repositories/working-with-files/managing-files/customizing-how-changed-files-appear-on-github):
                 # reading a tool's output leaves less of the review for what the
                 # author wrote.
-                generated = set(diff("--name-only", "-z", "--", ":(attr:linguist-generated)")
+                generated = set(diff("--name-only", "-z", "--", ":(attr:linguist-generated)",
+                                     ":(attr:linguist-generated=true)")
                                 .decode("utf-8", "surrogateescape").split("\0"))
                 for chunk in re.split(rb"^(?=diff --git )", whole_diff, flags=re.M):
                     lines = chunk.decode("utf-8", "surrogateescape").splitlines(keepends=True)
