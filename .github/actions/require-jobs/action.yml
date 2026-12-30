@@ -9,7 +9,7 @@ inputs:
     description: 'Failure-message prefix naming the group'
     required: true
   allow-skipped:
-    description: "'true' on a tier that skips some of the jobs by design"
+    description: "'true' where some needed jobs skip by design"
     required: false
     default: 'false'
 
