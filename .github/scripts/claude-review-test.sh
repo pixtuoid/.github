@@ -571,7 +571,7 @@ g rm -q like-new rec/gone && seq 100 130 >"$repo/rec/new"
 g add rec lock off src && g commit -qm one && one="$(g rev-parse HEAD)"
 run_diff generated "$one" </dev/null
 [[ "$(paths generated)" == "moved off rec/by-hand src " ]] ||
-    fail "diff generated: want no unit of a file the base marks generated, got: $(paths generated)"
+    fail "diff generated: want a unit of each changed path the base does not mark generated, and no other, got: $(paths generated)"
 grep -q ' moved:+12,7$' "$(units_of generated)" || fail "diff generated: a renamed file's unit is no hunk of the whole diff"
 grep -qx '+rec/a b' "$(whole_of generated)" || fail "diff generated: the whole diff lacks a generated file's hunk"
 g switch -q main && g rm -q .gitattributes && g commit -qm unmark && g update-ref refs/remotes/origin/main main
