@@ -549,10 +549,9 @@ grep -q ' x.sh:' "$(units_of two)" || fail "diff two: a mode change left the fil
 grep -q ' v:' "$(units_of two)" && fail "diff two: an untouched file came back"
 
 # A file the base marks generated is no unit and stays in the whole diff; one it
-# unmarks is a unit like any other, and one moved out from under a mark is the
-# hunks the whole diff gives it. A complete review judged none of the marked
-# ones, so they come into scope once the PR merges a base that no longer marks
-# them.
+# unmarks is a unit like any other, and so is one renamed out from under a mark,
+# under its new name. A complete review judged none of the marked ones, so they
+# come into scope once the PR merges a base that no longer marks them.
 repo="$work/generated"
 git init -q -b main "$repo"
 mkdir "$repo/rec"
@@ -567,7 +566,7 @@ g add rec lock off src && g commit -qm one && one="$(g rev-parse HEAD)"
 run_diff generated "$one" </dev/null
 [[ "$(paths generated)" == "moved off rec/by-hand src " ]] ||
     fail "diff generated: want no unit of a file the base marks generated, got: $(paths generated)"
-grep -q ' moved:+12,7$' "$(units_of generated)" || fail "diff generated: a moved file's unit is no hunk of the whole diff"
+grep -q ' moved:+12,7$' "$(units_of generated)" || fail "diff generated: a renamed file's unit is no hunk of the whole diff"
 grep -qx '+rec/a b' "$(whole_of generated)" || fail "diff generated: the whole diff lacks a generated file's hunk"
 g switch -q main && g rm -q .gitattributes && g commit -qm unmark && g update-ref refs/remotes/origin/main main
 g switch -q pr && g merge -q --no-edit main
