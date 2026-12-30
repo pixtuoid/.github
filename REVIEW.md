@@ -22,8 +22,8 @@ its action checks.
 ## Correctness
 
 - **Fails closed**: a gate here (require-jobs, the review's verdict step,
-  org-rules) fails on an empty, missing, skipped or cancelled input instead of
-  passing vacuously.
+  org-rules) fails on an empty, missing or cancelled input, or a skip its caller
+  didn't allow, instead of passing vacuously.
 - **Security**: a secret in a command or log, event data spliced into a shell,
   or a permission the diff widens.
 
