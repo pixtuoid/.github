@@ -405,7 +405,7 @@ PAGES="$PAGES" GITHUB_REPOSITORY=org/repo PR=7 COMMENTER=someone GITHUB_OUTPUT="
 # The diff step, over a real repo: base b, the PR's commits p1 and p2, then a
 # merge of the base's next commit b2, resolving their conflict in a; the base
 # then moves on to b3, and the checkout past the event's head to p3. p2 also
-# marks the PR's files -diff, which must not hide their hunks.
+# marks the PR's files -diff and generated, which must not hide their hunks.
 diff_script="$(yq -e -r '.jobs.claude-review.steps[] | select(.id == "diff") | .run' "$WORKFLOW_FILE")"
 units_py="$(yq -e -r '.jobs.claude-review.steps[] | select(.id == "diff") | .env.UNITS' "$WORKFLOW_FILE")"
 g() { git -C "$repo" -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@"; }
@@ -414,7 +414,7 @@ git init -q -b main "$repo"
 echo base >"$repo/a" && g add a && g commit -qm b
 g switch -qc pr
 echo one >"$repo/p1" && g add p1 && g commit -qm p1 && p1="$(g rev-parse HEAD)"
-echo two >"$repo/p2" && echo pr >"$repo/a" && echo 'p* -diff' >"$repo/.gitattributes" &&
+echo two >"$repo/p2" && echo pr >"$repo/a" && echo 'p* -diff linguist-generated' >"$repo/.gitattributes" &&
     g add p2 a .gitattributes && g commit -qm p2
 g switch -q main && echo b2 >"$repo/b2" && echo main >"$repo/a" && g add b2 a && g commit -qm b2
 g update-ref refs/remotes/origin/main main
@@ -547,6 +547,32 @@ grep -q ' s:+1,' "$(units_of two)" || fail "diff two: the new hunk at the top of
 [[ "$(ids_of two w)" == *.3 ]] || fail "diff two: one more twin must re-read the group, got '$(ids_of two w)'"
 grep -q ' x.sh:' "$(units_of two)" || fail "diff two: a mode change left the file's unit out of scope"
 grep -q ' v:' "$(units_of two)" && fail "diff two: an untouched file came back"
+
+# A file the base marks generated is no unit and stays in the whole diff; one it
+# unmarks is a unit like any other, and one moved out from under a mark is the
+# hunks the whole diff gives it. A complete review judged none of the marked
+# ones, so they come into scope once the PR merges a base that no longer marks
+# them.
+repo="$work/generated"
+git init -q -b main "$repo"
+mkdir "$repo/rec"
+printf '%s\n' 'rec/** linguist-generated' 'rec/by-hand -linguist-generated' >"$repo/.gitattributes"
+seq 30 >"$repo/rec/old"
+g add .gitattributes rec && g commit -qm b && g update-ref refs/remotes/origin/main main
+g switch -qc pr
+g mv rec/old moved && sed -i.bak 's/^15$/fifteen/' "$repo/moved" && rm "$repo/moved.bak" && g add moved
+for f in "rec/a b" rec/by-hand src; do echo "$f" >"$repo/$f"; done
+g add rec src && g commit -qm one && one="$(g rev-parse HEAD)"
+run_diff generated "$one" </dev/null
+[[ "$(paths generated)" == "moved rec/by-hand src " ]] ||
+    fail "diff generated: want no unit of a file the base marks generated, got: $(paths generated)"
+grep -q ' moved:+12,7$' "$(units_of generated)" || fail "diff generated: a moved file's unit is no hunk of the whole diff"
+grep -qx '+rec/a b' "$(whole_of generated)" || fail "diff generated: the whole diff lacks a generated file's hunk"
+g switch -q main && g rm -q .gitattributes && g commit -qm unmark && g update-ref refs/remotes/origin/main main
+g switch -q pr && g merge -q --no-edit main
+verdict "$one" false | run_diff unmarked "$(g rev-parse HEAD)"
+[[ "$(paths unmarked)" == "rec/a b " ]] ||
+    fail "diff unmarked: want the file the base unmarked since a complete review, got: $(paths unmarked)"
 
 # claude-code-action splits claude_args like a shell before the CLI reads
 # --settings and --agents as JSON, and review.yml runs this workflow from main,
