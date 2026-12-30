@@ -29,7 +29,7 @@ assert_required '{"a":{"result":"success"},"b":{"result":"skipped"}}' fail "a sk
 assert_required '{"a":{"result":"success"},"b":{"result":"cancelled"}}' fail "a cancelled job"
 assert_required '{}' fail "an empty needs map"
 assert_required '' fail "no results at all"
-# The light tier: its full-only jobs skip by design, nothing else passes.
-assert_required '{"a":{"result":"success"},"b":{"result":"skipped"}}' pass "a light-tier skip" true
-assert_required '{"a":{"result":"success"},"b":{"result":"failure"}}' fail "a light-tier failure" true
-assert_required '{"a":{"result":"success"},"b":{"result":"cancelled"}}' fail "a light-tier cancel" true
+# A tier that skips some of the jobs by design: a skip passes, nothing else does.
+assert_required '{"a":{"result":"success"},"b":{"result":"skipped"}}' pass "a skip by design" true
+assert_required '{"a":{"result":"success"},"b":{"result":"failure"}}' fail "a failure where skips pass" true
+assert_required '{"a":{"result":"success"},"b":{"result":"cancelled"}}' fail "a cancel where skips pass" true
