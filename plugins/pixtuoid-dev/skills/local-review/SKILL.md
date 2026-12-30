@@ -32,8 +32,10 @@ so running it here first folds them into one commit.
    - the scope is the units the workflow's `scope` and `diff` steps give
      `<head>`, a complete local run on this change counting as one of the
      reviews they replay; read with local read-only tools:
-     `git diff <base>...<head>`, the worktree's files, and
-     `gh pr view <number> --json title,body` or the planned title and body;
+     `git --attr-source=$(git merge-base <base> <head>) diff <base>...<head>`
+     (the worktree's own `.gitattributes` could hide a hunk with `-diff`), the
+     worktree's files, and `gh pr view <number> --json title,body` or the
+     planned title and body;
    - the rules are step 2's;
    - on an open PR, every review comment, resolved or not, as CI reads them
      (`gh api --paginate repos/{owner}/{repo}/pulls/<number>/comments`), so a
