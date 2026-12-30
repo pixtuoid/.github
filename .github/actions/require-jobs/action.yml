@@ -1,5 +1,5 @@
 name: 'Require Jobs'
-description: 'Fails unless every needed job succeeded — skipped and cancelled red too'
+description: 'Fails unless every needed job succeeded, or was skipped where `allow-skipped` lets it'
 
 inputs:
   results:

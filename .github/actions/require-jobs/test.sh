@@ -8,7 +8,8 @@ fail() {
 }
 
 # ── require-jobs: the verdict ci-gate and every group's `required` job reach ──
-# Anything but success is red, and an empty needs map must not pass vacuously.
+# Anything but success is red, but for a skip `allow-skipped` lets through, and an
+# empty needs map must not pass vacuously.
 require_script="$(yq -e -r '.runs.steps[0].run' .github/actions/require-jobs/action.yml)"
 
 assert_required() {
