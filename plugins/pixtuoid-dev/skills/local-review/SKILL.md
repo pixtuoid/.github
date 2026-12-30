@@ -100,9 +100,9 @@ security threat model, concurrency and liveness, performance on hot paths,
 mutation depth on hot logic, silent failure, deep modules, the CI pipeline,
 and upkeep, the Proportion lens's "delete it" over every mechanism; then a
 system lens (decomposition, dependency directions) and a one-source census.
-Each pre-existing defect a CI review noted on a closed PR, merged or not, that
-got no disposition is a finding too, and one fixed since fails its skeptic like
-any other.
+Each pre-existing defect a CI review noted on a closed PR, merged or not, is a
+finding too unless a reply refuted it, and one fixed since fails its skeptic
+like any other.
 Each finding's own skeptic tries to refute it by default, and a security or
 concurrency finding gets two or three differentiated ones, kept on a
 majority. Loop until two consecutive rounds come back empty, then ask which
