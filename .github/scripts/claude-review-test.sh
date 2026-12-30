@@ -548,10 +548,11 @@ grep -q ' s:+1,' "$(units_of two)" || fail "diff two: the new hunk at the top of
 grep -q ' x.sh:' "$(units_of two)" || fail "diff two: a mode change left the file's unit out of scope"
 grep -q ' v:' "$(units_of two)" && fail "diff two: an untouched file came back"
 
-# A file the base marks generated is no unit and stays in the whole diff; one it
-# unmarks is a unit like any other, and so is one renamed out from under a mark,
-# under its new name. A complete review judged none of the marked ones, so they
-# come into scope once the PR merges a base that no longer marks them.
+# A file the base marks generated is no unit and stays in the whole diff; one
+# whose mark it negates is a unit like any other, and so is one renamed out from
+# under a mark, under its new name. A complete review judged none of the marked
+# ones, so they come into scope once the PR merges a base that no longer marks
+# them.
 # rec/new is nearer to like-new than to rec/gone, so the whole diff has rec/gone
 # deleted where the marked files alone would pair the two as a rename.
 repo="$work/generated"
