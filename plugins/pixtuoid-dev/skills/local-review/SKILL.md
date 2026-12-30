@@ -60,11 +60,12 @@ so running it here first folds them into one commit.
    such as one a REVIEW.md Do not flag covers or a comment on the item
    documents as deliberate, and answer it as the org rules' Review findings
    say.
-5. **Fold** the accepted findings into one commit, and append each kept
-   finding to the ledger with the fold's sha or the refutation, and the rest of
-   its disposition as the org rules' Review findings say. While the fold fixes
-   a blocking finding, rerun steps 1–4 at it. The CI review judges a fold that
-   fixes none.
+5. **Fold** the accepted findings into one commit, but a `pre-existing` one
+   fixed here into a commit of its own, as the org rules' Refactor bullet says.
+   Append each kept finding to the ledger with its fold's sha or the
+   refutation, and the rest of its disposition as the org rules' Review findings
+   say. While a fold fixes a blocking finding, rerun steps 1–4 at it. The CI
+   review judges a fold that fixes none.
 6. **Name the head** this review ended on in the PR body once the PR's head is
    that head, as the org rules' Local review bullet says, beside the result of
    each must-run item REVIEW.md lists that the change touches, run on that head,
@@ -76,10 +77,11 @@ so running it here first folds them into one commit.
 
    ```sh
    pr=<number>; head=$(gh pr view $pr --json headRefOid -q .headRefOid)
-   # Off the diff's lines: on the line step 2 of the CI review's prompt gives,
-   # the body opening with its location.
+   # Off the diff's lines: on the line and side step 2 of the CI review's prompt
+   # gives, the body opening with its location; where the diff adds and deletes
+   # none, `-f subject_type=file` in place of line and side.
    gh api repos/{owner}/{repo}/pulls/$pr/comments -f commit_id=$head \
-     -f path=<path> -F line=<n> -f side=RIGHT -F body=@<finding file>
+     -f path=<path> -F line=<n> -f side=<RIGHT or LEFT> -F body=@<finding file>
    # Each thread's id beside its first comment, every page of them.
    threads='query($owner:String!,$name:String!,$n:Int!,$endCursor:String){repository(owner:$owner,name:$name){pullRequest(number:$n){reviewThreads(first:100,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{id isResolved path line comments(first:1){nodes{databaseId body}}}}}}}'
    gh api graphql --paginate -F owner='{owner}' -F name='{repo}' -F n=$pr -f query="$threads"
