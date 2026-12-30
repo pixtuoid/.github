@@ -552,16 +552,21 @@ grep -q ' v:' "$(units_of two)" && fail "diff two: an untouched file came back"
 # unmarks is a unit like any other, and so is one renamed out from under a mark,
 # under its new name. A complete review judged none of the marked ones, so they
 # come into scope once the PR merges a base that no longer marks them.
+# rec/new is nearer to like-new than to rec/gone, so the whole diff has rec/gone
+# deleted where the marked files alone would pair the two as a rename.
 repo="$work/generated"
 git init -q -b main "$repo"
 mkdir "$repo/rec"
 printf '%s\n' 'rec/** linguist-generated' 'rec/by-hand -linguist-generated' \
     'lock linguist-generated=true' 'off linguist-generated=false' >"$repo/.gitattributes"
 seq 30 >"$repo/rec/old"
-g add .gitattributes rec && g commit -qm b && g update-ref refs/remotes/origin/main main
+seq 100 130 | sed 's/^115$/x/' >"$repo/like-new"
+seq 100 130 | sed 's/^11.$/x/' >"$repo/rec/gone"
+g add .gitattributes like-new rec && g commit -qm b && g update-ref refs/remotes/origin/main main
 g switch -qc pr
 g mv rec/old moved && sed -i.bak 's/^15$/fifteen/' "$repo/moved" && rm "$repo/moved.bak" && g add moved
 for f in "rec/a b" rec/by-hand lock off src; do echo "$f" >"$repo/$f"; done
+g rm -q like-new rec/gone && seq 100 130 >"$repo/rec/new"
 g add rec lock off src && g commit -qm one && one="$(g rev-parse HEAD)"
 run_diff generated "$one" </dev/null
 [[ "$(paths generated)" == "moved off rec/by-hand src " ]] ||
@@ -571,7 +576,7 @@ grep -qx '+rec/a b' "$(whole_of generated)" || fail "diff generated: the whole d
 g switch -q main && g rm -q .gitattributes && g commit -qm unmark && g update-ref refs/remotes/origin/main main
 g switch -q pr && g merge -q --no-edit main
 verdict "$one" false | run_diff unmarked "$(g rev-parse HEAD)"
-[[ "$(paths unmarked)" == "lock rec/a b " ]] ||
+[[ "$(paths unmarked)" == "lock rec/a b rec/gone rec/new " ]] ||
     fail "diff unmarked: want the files the base unmarked since a complete review, got: $(paths unmarked)"
 
 # claude-code-action splits claude_args like a shell before the CLI reads
