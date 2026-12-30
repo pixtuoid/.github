@@ -77,9 +77,10 @@ so running it here first folds them into one commit.
 
    ```sh
    pr=<number>; head=$(gh pr view $pr --json headRefOid -q .headRefOid)
-   # Off the diff's lines: on the line and side step 2 of the CI review's prompt
-   # gives, the body opening with its location; where the diff adds and deletes
-   # none, `-f subject_type=file` in place of line and side.
+   # Off the diff's lines: the path, line and side step 2 of the CI review's
+   # prompt gives, the body opening with its location; where the diff neither
+   # adds nor deletes a line, `-f subject_type=file` on the diff's first file
+   # in place of line and side.
    gh api repos/{owner}/{repo}/pulls/$pr/comments -f commit_id=$head \
      -f path=<path> -F line=<n> -f side=<RIGHT or LEFT> -F body=@<finding file>
    # Each thread's id beside its first comment, every page of them.
