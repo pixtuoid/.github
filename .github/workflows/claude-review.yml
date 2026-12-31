@@ -149,8 +149,9 @@ jobs:
           # A reply's in_reply_to_id is its thread's first comment: GitHub takes
           # no reply to a reply
           # (docs.github.com/en/rest/pulls/comments#create-a-reply-for-a-review-comment).
-          # A finding with no reply is listed too, whoever raised it: its thread
-          # can be resolved, and so the merge let through, in silence.
+          # A finding with no reply is listed too, whoever raised it: the author
+          # can resolve its thread, and so let the merge through, in silence
+          # (docs.github.com/en/pull-requests/how-tos/review-pull-requests/commenting-on-a-pull-request#resolving-conversations).
           RECHECK: >-
             group_by(.in_reply_to_id // .id)[]
             | {finding: (map(select(.in_reply_to_id == null)) | first), replies: map(select(.in_reply_to_id != null))}
