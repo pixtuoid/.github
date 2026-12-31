@@ -40,13 +40,13 @@ writes its result, for the head it ran at, into the PR body.
 
 - **Plugin**: a change under `.claude-plugin/` or `plugins/` runs
   `claude plugin validate .`, which passes.
-- **Review contract**: a change to the contract in `claude-review.yml`'s
-  prompt, or to the design-reviewer's or the upkeep-reviewer's prompt or
-  model, runs three reviews with that workflow as the change's head holds it,
-  where the local-review skill takes `main`'s, since no check notices when a
-  reviewer stops naming a fault. On pixtuoid/pixtuoid#2839 at ad22b815b, its
-  body without the "Why not the browser's own ring" bullet, the
-  design-reviewer returns an Approach finding on that ring. On
-  pixtuoid/pixtuoid#2834 at 8024d569b it returns none on the approach. On
-  pixtuoid/pixtuoid#2841 at 02831d445 the upkeep-reviewer returns one on the
-  test that restates `is_task`.
+- **Review contract**: no check notices when a reviewer stops naming a fault,
+  so a change to the contract in `claude-review.yml`'s prompt, or to the
+  design-reviewer's or the upkeep-reviewer's prompt or model, runs three
+  reviews with the workflow at the change's head, not with `main`'s, which the
+  local-review skill takes. On pixtuoid/pixtuoid#2839 at ad22b815b, its body
+  without the "Why not the browser's own ring" bullet, the design-reviewer
+  returns an Approach finding on that ring. On pixtuoid/pixtuoid#2834 at
+  8024d569b it returns none on the approach. On pixtuoid/pixtuoid#2841 at
+  02831d445 the upkeep-reviewer returns one on the test that restates
+  `is_task`.
