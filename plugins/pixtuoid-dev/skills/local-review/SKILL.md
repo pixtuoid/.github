@@ -52,8 +52,7 @@ so running it here first folds them into one commit.
    - a reviewer may fetch the docs a best-practice question needs, which CI's
      can't.
 
-   Spawn the reviewers in parallel, then one verifier per candidate. A
-   one-word, placeholder or partial return is no review of what it left out:
+   A one-word, placeholder or partial return is no review of what it left out:
    re-run that reviewer alone on the units it did not judge whole.
 4. **Verify** every kept finding's premise yourself before fixing it: read the
    comments on the item it names first. Refute one whose premise fails,
