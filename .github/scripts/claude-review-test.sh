@@ -639,7 +639,7 @@ for agent in agents:
     fail "prompt: step 3 no longer asks for the \`Read:\` format VERDICTS parses"
 # A unit listed as read leaves the next run's scope, unjudged if a stage is lost.
 # shellcheck disable=SC2016 # the backticks are the prompt's own, not expansions
-[[ "$prompt" == *'whose `Part` has a complete upkeep review and a complete skeptic'*'whose candidates each have a verifier'*'s answer and lack no such comment'* ]] ||
+[[ "$prompt" == *'whose `Part` has a complete upkeep review and a complete skeptic'*'whose candidates each have a verifier'*'if kept and not a recheck with no reply, a comment from step 2'* ]] ||
     fail "prompt: step 3 lists a unit whose upkeep review, skeptic, verifier or posted finding is missing"
 # shellcheck disable=SC2016 # the backticks and the expression are the prompt's own
 [[ "$prompt" == *'its second line is exactly `Text: ${{ steps.scope.outputs.text_hash }}`'* ]] ||
