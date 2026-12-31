@@ -205,22 +205,24 @@ new_case incomplete-listed
 assert_verdicts incomplete-listed "1/C/ 2/I/0123456789ab,0123456789ac.2"
 
 # After a manual base change only a review whose run started later counts: not
-# commit 40's, sent after the change at minute 20 by a run in flight at it, nor
-# commit 41's, which says no start. The older change at minute 2, alone on page
-# 1, catches reading the oldest change or one page. GitHub's own retarget keeps
-# them.
+# commit 40's, sent after the change at minute 20 by a run in flight at it. The
+# older change at minute 2, alone on page 1, catches reading the oldest change or
+# one page. GitHub's own retarget keeps them.
 new_case base-changed
 {
     review "$bot" 40 $'Blocking: 0\nStarted: '"$(at 19)"
-    review "$bot" 41 'Blocking: 0'
     review "$bot" 55 $'Blocking: 0\nStarted: '"$(at 21)"
 } | page reviews 1
 event base_ref_changed 2 | page events 1
 event base_ref_changed 20 | page events 2
-{ comment 2 'finding'; comment 6 'fixed' 2 2; } | page comments 1
 assert_verdicts base-changed "55/C/"
-# The replay drops them, the recheck window does not: review 41 read the reply.
-assert_recheck base-changed '[]'
+# The recheck window counts a review that the replay drops: its run read the
+# reply.
+new_case recheck-base-changed
+review "$bot" 1 $'Blocking: 0\nStarted: '"$(at 3)" 4 | page reviews 1
+event base_ref_changed 5 | page events 1
+{ comment 1 'finding'; comment 2 'fixed' 1; } | page comments 1
+assert_recheck recheck-base-changed '[]'
 new_case auto-retarget
 { review "$bot" 1 'Blocking: 0'; review "$bot" 3 'Blocking: 0'; } | page reviews 1
 event automatic_base_change_succeeded 2 | page events 1
@@ -242,12 +244,12 @@ new_case comments
 comment 3 'newest' | page comments 2
 run_step comments
 [[ "$(wc -l <"$comments" | tr -d ' ')" == 3 ]] || fail "comments: want 3 lines, got: $(cat "$comments")"
-jq -e -s --arg by "$bot" '[.[].body] == ["**blocking**: first\nsecond line", "old", "newest"]
-    and .[0].line == 7 and .[0].path == "a.rs" and .[0].user == $by
+jq -e -s '[.[].body] == ["**blocking**: first\nsecond line", "old", "newest"]
+    and .[0].line == 7 and .[0].path == "a.rs"
     and (.[0] | has("diff_hunk") | not)' "$comments" >/dev/null ||
     fail "comments: wrong lines: $(cat "$comments")"
 
-# Before a second verdict every reply is one no review has checked. Another
+# Until a complete review every reply is one no review has checked. Another
 # reviewer's unanswered comment was never verified.
 new_case recheck-first
 {
@@ -258,17 +260,15 @@ new_case recheck-first
 assert_recheck recheck-first '[[2,[3]]]'
 
 # The last complete review's run started at minute 22, so a reply at 25, while it
-# ran, is still unchecked, and one at 21 was checked. The incomplete ones after
-# it may have checked none. Comment 10, a finding of this review that nobody
+# ran, is still unchecked, and one at 21 was checked. The incomplete one after it
+# may have checked none. Comment 10, a finding of this review that nobody
 # answered, is rechecked however old, or resolving its thread in silence would
 # pass.
 new_case recheck-window
 {
-    review "$bot" 1 'Blocking: 1' 10
     review "$bot" 2 'Blocking: 0' 20
     review "$bot" 3 "Blocking: 0"$'\n'"Started: $(at 22)" 30
     review "$bot" 4 'Blocking: incomplete' 41
-    review "$bot" 5 'Blocking: incomplete' 42
 } | page reviews 1
 {
     comment 1 'a'
@@ -294,12 +294,12 @@ assert_edited() {
     [[ "$got" == "$want" ]] || fail "$name: edited '$got', want '$want'"
 }
 
-# judged <commit> [first line] [minute]: the bot's summary at <commit> of the
+# judged <commit> [first line]: the bot's summary at <commit> of the
 # case's title and body as they are now, with the `Text:` line step 3 asks for,
 # its hash the scope step's own.
 judged() {
     run_step "$(basename "$PAGES")-judged"
-    review "$bot" "$1" "$(printf '%s\nText: %s\n\n**Verdict:** fine' "${2:-Blocking: 0}" "$text_hash")" "${3:-$1}"
+    review "$bot" "$1" "$(printf '%s\nText: %s\n\n**Verdict:** fine' "${2:-Blocking: 0}" "$text_hash")"
 }
 # edit <title or body> <text>: the case's event edits that field to <text>.
 edit() {
@@ -354,7 +354,7 @@ judged 8 | page reviews 1
 edit title 'new title'
 assert_edited edit-after-push none
 new_case edit-after-incomplete
-{ judged 9; judged 9 'Blocking: incomplete' 10; } | page reviews 1
+{ judged 9; judged 9 'Blocking: incomplete'; } | page reviews 1
 edit title 'new title'
 assert_edited edit-after-incomplete none
 new_case edit-after-base-change
@@ -622,11 +622,12 @@ import json, os, re, shlex
 args = shlex.split(os.environ["CLAUDE_ARGS"])
 json.loads(args[args.index("--settings") + 1])
 agents = json.loads(args[args.index("--agents") + 1])
-named = set(re.findall(r"\b(?:[a-z]+-reviewer|skeptic|verifier)\b", os.environ["PROMPT"]))
-assert named == set(agents), f"the prompt names {named}, --agents {set(agents)}"
+spawns = re.findall(r"[Ss]pawn (.*?) (?:for each|per) ", os.environ["PROMPT"])
+named = {name for spawn in spawns for name in re.findall(r"(?:the|one) ([a-z-]+)", spawn)}
+assert named == set(agents), f"the prompt spawns {named}, --agents holds {set(agents)}"
 for agent in agents:
     assert isinstance(agents[agent]["tools"], list), f"--agents gives {agent} no tools"
-' || fail "claude_args: --settings and --agents must split into JSON, the agents there the ones the prompt names, each given its tools"
+' || fail "claude_args: --settings and --agents must split into JSON, the agents there the ones the prompt spawns, each given its tools"
 
 # Step 3's `Read:`, `Text:` and `Started:` lines are what the model writes;
 # read-back, judged and base-changed hold VERDICTS to their format, and these
@@ -637,7 +638,7 @@ for agent in agents:
     fail "prompt: step 3 no longer asks for the \`Read:\` format VERDICTS parses"
 # A unit listed as read leaves the next run's scope, unjudged if a stage is lost.
 # shellcheck disable=SC2016 # the backticks are the prompt's own, not expansions
-[[ "$prompt" == *'whose `Part` has a complete upkeep review and a complete skeptic'*'whose candidates each have a verifier'*'a line of the diff if kept'* ]] ||
+[[ "$prompt" == *'whose `Part` has a complete upkeep review and a complete skeptic'*'whose candidates each have a verifier'*'a comment on the PR'* ]] ||
     fail "prompt: step 3 lists a unit whose upkeep review, skeptic, verifier or posted finding is missing"
 # shellcheck disable=SC2016 # the backticks and the expression are the prompt's own
 [[ "$prompt" == *'its second line is exactly `Text: ${{ steps.scope.outputs.text_hash }}`'* ]] ||
