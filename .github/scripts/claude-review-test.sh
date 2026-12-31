@@ -102,7 +102,7 @@ export -f gh
 
 # A commit by number, or a real one as it is.
 sha() { if [[ "$1" =~ ^[0-9a-f]{40}$ ]]; then echo "$1"; else printf '%040d' "$1"; fi; }
-at() { printf '2026-01-01T00:%02d:00Z' "$1"; }
+at() { printf '2026-01-01T%02d:%02d:00Z' $(($1 / 60)) $(($1 % 60)); }
 # review <author> <commit> <body> [minute submitted, default the commit's number]
 review() {
     jq -nc --arg by "$1" --arg sha "$(sha "$2")" --arg body "$3" --arg at "$(at "${4:-$2}")" \
@@ -206,11 +206,12 @@ new_case incomplete-listed
 assert_verdicts incomplete-listed "1/C/ 2/I/0123456789ab,0123456789ac.2"
 
 # After a manual base change only reviews a job timeout later count: 40 may
-# come from a run in flight at the change at 20, so only 55 does. The older
-# change at 2, alone on page 1, catches reading the oldest change or one page.
+# come from a run in flight at the change at 20, so only 55, a minute later,
+# does. The older change at 2, alone on page 1, catches reading the oldest
+# change or one page.
 # GitHub's own retarget keeps them.
 new_case base-changed
-{ review "$bot" 1 'Blocking: 0'; review "$bot" 40 'Blocking: 0'; review "$bot" 55 'Blocking: 0'; } | page reviews 1
+{ review "$bot" 1 'Blocking: 0'; review "$bot" 40 'Blocking: 0' $((20 + run_minutes)); review "$bot" 55 'Blocking: 0' $((21 + run_minutes)); } | page reviews 1
 { event labeled 1; event base_ref_changed 2; } | page events 1
 event base_ref_changed 20 | page events 2
 { comment 2 'finding'; comment 6 'fixed' 2 2; } | page comments 1
