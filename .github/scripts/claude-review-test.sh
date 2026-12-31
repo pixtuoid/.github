@@ -244,10 +244,17 @@ jq -e -s '[.[].body] == ["**blocking**: first\nsecond line", "old", "newest"]
     and (.[0] | has("diff_hunk") | not)' "$comments" >/dev/null ||
     fail "comments: wrong lines: $(cat "$comments")"
 
-# Before a second verdict every reply is one no review has checked.
+# Before a second verdict every reply is one no review has checked. A finding of
+# this review that nobody answered is rechecked too, or resolving its thread in
+# silence would pass; another reviewer's unanswered comment was never verified.
 new_case recheck-first
-{ comment 1 'finding'; comment 2 'finding'; comment 3 'FIXED in x' 2; } | page comments 1
-assert_recheck recheck-first '[[2,[3]]]'
+{
+    comment 1 'finding'
+    comment 2 'finding'
+    comment 3 'FIXED in x' 2
+    comment 4 'a nit' | jq -c '.user.login = "coderabbitai[bot]"'
+} | page comments 1
+assert_recheck recheck-first '[[1,[]],[2,[3]]]'
 
 # The review before the last was submitted at minute 20, so the last one read
 # the comments after it: a reply at 25, while the last review ran, is still
@@ -264,8 +271,9 @@ new_case recheck-window
     comment 7 'd'
     comment 8 'FIXED' 7 12
     comment 9 'still broken?' 7 40
+    comment 10 'e'
 } | page comments 1
-assert_recheck recheck-window '[[3,[4]],[5,[6]],[7,[9]]]'
+assert_recheck recheck-window '[[3,[4]],[5,[6]],[7,[9]],[10,[]]]'
 
 # The lines of the title and body the step lists for the scope, or "none" when
 # it names no file and the whole title and body stay in scope.

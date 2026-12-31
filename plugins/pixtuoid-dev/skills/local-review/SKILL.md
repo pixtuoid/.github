@@ -39,14 +39,13 @@ so running it here first folds them into one commit.
    - the rules are step 2's;
    - on an open PR, every review comment, resolved or not, as CI reads them
      (`gh api --paginate repos/{owner}/{repo}/pulls/<number>/comments`), so a
-     settled finding never returns and a reply that refutes one is checked as
-     CI's recheck is;
+     settled finding never returns and an open one is rechecked as CI does;
    - beside those comments, every finding an earlier local run on this change
      kept, with its disposition, from the ledger
      `$(git rev-parse --git-common-dir)/local-review/<branch>.md`: one refuted
      there never returns, and one marked fixed is a recheck, given to its
      verifier with the fold's sha as CI's is given its replies, so a fold that
-     left a blocking defect can't end step 5's loop. Every worktree of the clone
+     left the defect can't end step 5's loop. Every worktree of the clone
      shares that directory, so it outlives the worktree step 1 adds, and git
      never tracks what is inside it;
    - a reviewer may fetch the docs a best-practice question needs, which CI's
@@ -63,8 +62,8 @@ so running it here first folds them into one commit.
    fixed here into a commit of its own, as the org rules' Refactor bullet says.
    Append each kept finding to the ledger with its fold's sha or the
    refutation, and the rest of its disposition as the org rules' Review findings
-   say. While a fold fixes a blocking finding, rerun steps 1–4 at it. The CI
-   review judges a fold that fixes none.
+   say. While a fold changes what the code does, rerun steps 1–4 at it. The CI
+   review judges one that doesn't.
 6. **Name the head** this review ended on in the PR body once the PR's head is
    that head, as the org rules' Local review bullet says, beside the result of
    each must-run item REVIEW.md lists that the change touches, run on that head,
