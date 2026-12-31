@@ -260,11 +260,12 @@ new_case recheck-first
 } | page comments 1
 assert_recheck recheck-first '[[2,[3]],[4,[]]]'
 
-# The last complete review's run started at minute 22, so a reply at 25, while it
-# ran, is still unchecked, and one at 21 was checked. The incomplete one after it
-# may have checked none. Comment 10, which nobody answered, is rechecked however
-# old, or resolving its thread in silence would pass. A new reply brings the old
-# ones, since it may correct one of them.
+# The last complete review's run started at minute 22, so a reply at 25, while
+# it ran, is still unchecked, and one at 21 was checked. The complete one before
+# it names no start, so reading that one would recheck every reply. The
+# incomplete one after it may have checked none. Comment 10, which nobody
+# answered, is rechecked however old, or resolving its thread in silence would
+# pass. A new reply brings the old ones, since it may correct one of them.
 new_case recheck-window
 {
     review "$bot" 2 'Blocking: 0' 20
