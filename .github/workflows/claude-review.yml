@@ -372,6 +372,8 @@ jobs:
           # wording, its model and how many lenses it holds: two drafts of the
           # Approach lens missed one, and one reviewer holding all five design
           # lenses named half the known upkeep faults, a different half each run.
+          # An upkeep-reviewer names a fault and excuses it, on every run alike;
+          # an agent told to refute the excuse does not.
           # After changing any of these, run the design-reviewer on pixtuoid#2839
           # at ad22b815b, which must be blocked for the browser's own focus ring,
           # and on pixtuoid#2834 at 8024d569b, whose approach must pass, and the
@@ -408,12 +410,13 @@ jobs:
           # --strict-mcp-config keep out the checkout's settings, CLAUDE.md and MCP
           # servers, the ones the action restores included
           # (code.claude.com/docs/en/agent-sdk/claude-code-features,
-          # code.claude.com/docs/en/cli-reference).
+          # code.claude.com/docs/en/cli-reference). The budget holds the reviewers
+          # of some fifteen parts, each about $8 with its skeptic and verifiers.
           claude_args: >-
             --model opus
             --effort high
             --max-turns 120
-            --max-budget-usd 50
+            --max-budget-usd 150
             --permission-mode dontAsk
             --setting-sources user
             --strict-mcp-config
