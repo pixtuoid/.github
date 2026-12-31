@@ -51,7 +51,8 @@ so running it here first folds them into one commit.
      can't.
 
    A one-word, placeholder or partial return is no review of what it left out:
-   re-run that reviewer alone on the units it did not judge whole.
+   re-run that reviewer alone on the units it did not judge whole, and a skeptic
+   on what a re-run upkeep-reviewer returns.
 4. **Verify** every kept finding's premise yourself before fixing it: read the
    comments on the item it names first. Refute one whose premise fails, only on
    a ground the `verifier` agent's prompt gives for a drop, and answer it as the

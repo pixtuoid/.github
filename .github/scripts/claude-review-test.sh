@@ -264,7 +264,7 @@ assert_recheck recheck-first '[[2,[3]]]'
 # ran, is still unchecked, and one at 21 was checked. The incomplete one after it
 # may have checked none. Comment 10, a finding of this review that nobody
 # answered, is rechecked however old, or resolving its thread in silence would
-# pass.
+# pass. A new reply brings the old ones, since it may correct one of them.
 new_case recheck-window
 {
     review "$bot" 2 'Blocking: 0' 20
@@ -281,7 +281,7 @@ new_case recheck-window
     comment 9 'still broken?' 7 40
     comment 10 'e'
 } | page comments 1
-assert_recheck recheck-window '[[3,[4]],[7,[9]],[10,[]]]'
+assert_recheck recheck-window '[[3,[4]],[7,[8,9]],[10,[]]]'
 
 # The lines of the title and body the step lists for the scope, or "none" when
 # it names no file and the whole title and body stay in scope.
