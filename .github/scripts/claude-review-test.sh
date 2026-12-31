@@ -15,9 +15,8 @@ verdicts_jq="$(yq -e -r "$step | .env.VERDICTS" "$WORKFLOW_FILE")"
 comment_jq="$(yq -e -r "$step | .env.COMMENT" "$WORKFLOW_FILE")"
 recheck_jq="$(yq -e -r "$step | .env.RECHECK" "$WORKFLOW_FILE")"
 base_changes_jq="$(yq -e -r "$step | .env.BASE_CHANGES" "$WORKFLOW_FILE")"
-run_minutes="$(yq -e -r "$step | .env.RUN_MINUTES" "$WORKFLOW_FILE")"
-[[ "$run_minutes" == "$(yq -e -r '.jobs.claude-review.timeout-minutes' "$WORKFLOW_FILE")" ]] ||
-    fail "the scope step's RUN_MINUTES is not the job's timeout-minutes"
+REVIEWER="$(yq -e -r '.jobs.claude-review.env.REVIEWER' "$WORKFLOW_FILE")"
+export REVIEWER
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -110,8 +109,8 @@ review() {
 }
 # comment <id> <body> [id it replies to] [minute created, default the id]
 comment() {
-    jq -nc --argjson id "$1" --arg body "$2" --argjson to "${3:-null}" --arg at "$(at "${4:-$1}")" \
-        '{id: $id, in_reply_to_id: $to, created_at: $at, user: {login: "github-actions[bot]"}, path: "a.rs", line: null, original_line: 7, body: $body, diff_hunk: "@@"}'
+    jq -nc --arg by "$bot" --argjson id "$1" --arg body "$2" --argjson to "${3:-null}" --arg at "$(at "${4:-$1}")" \
+        '{id: $id, in_reply_to_id: $to, created_at: $at, user: {login: $by}, path: "a.rs", line: null, original_line: 7, body: $body, diff_hunk: "@@"}'
 }
 # event <type> <minute created>, an issue event of the PR.
 event() { jq -nc --arg ev "$1" --arg at "$(at "$2")" '{event: $ev, created_at: $at}'; }
@@ -126,7 +125,7 @@ scope_step() {
         '{base: {ref: $ref}, $title, body: (if $body == "" then null else $body end)}' >"$PAGES/pull.1.json"
     PAGES="$PAGES" GITHUB_REPOSITORY=org/repo PR=7 RUNNER_TEMP="$work/$1.tmp" GITHUB_OUTPUT="$work/$1.out" \
         VERDICTS="$verdicts_jq" COMMENT="$comment_jq" RECHECK="$recheck_jq" BASE_CHANGES="$base_changes_jq" BASE_REF=main \
-        RUN_MINUTES="$run_minutes" HEAD="$(sha 9)" CHANGES="$changes" bash --noprofile --norc -eo pipefail -c "$script"
+        HEAD="$(sha 9)" CHANGES="$changes" bash --noprofile --norc -eo pipefail -c "$script"
 }
 
 # The same, failing the test unless it passes, and sets $dir, $comments,
@@ -205,18 +204,26 @@ new_case incomplete-listed
 } | page reviews 1
 assert_verdicts incomplete-listed "1/C/ 2/I/0123456789ab,0123456789ac.2"
 
-# After a manual base change only reviews a job timeout later count: 40 may
-# come from a run in flight at the change at 20, so only 55 does. The older
-# change at 2, alone on page 1, catches reading the oldest change or one page.
-# GitHub's own retarget keeps them.
+# After a manual base change only a review whose run started later counts: not
+# commit 40's, sent after the change at minute 20 by a run in flight at it. The
+# older change at minute 2, alone on page 1, catches reading the oldest change or
+# one page.
 new_case base-changed
-{ review "$bot" 1 'Blocking: 0'; review "$bot" 40 'Blocking: 0'; review "$bot" 55 'Blocking: 0'; } | page reviews 1
-{ event labeled 1; event base_ref_changed 2; } | page events 1
+{
+    review "$bot" 40 $'Blocking: 0\nStarted: '"$(at 19)"
+    review "$bot" 55 $'Blocking: 0\nStarted: '"$(at 21)"
+} | page reviews 1
+event base_ref_changed 2 | page events 1
 event base_ref_changed 20 | page events 2
-{ comment 2 'finding'; comment 6 'fixed' 2 2; } | page comments 1
 assert_verdicts base-changed "55/C/"
-# The replay drops them, the recheck window does not: review 40 read the reply.
-assert_recheck base-changed '[]'
+# The recheck window counts a review that the replay drops: its run read the
+# reply.
+new_case recheck-base-changed
+review "$bot" 1 $'Blocking: 0\nStarted: '"$(at 3)" 4 | page reviews 1
+event base_ref_changed 5 | page events 1
+{ comment 1 'finding'; comment 2 'fixed' 1; } | page comments 1
+assert_recheck recheck-base-changed '[]'
+# GitHub's own retarget drops no review.
 new_case auto-retarget
 { review "$bot" 1 'Blocking: 0'; review "$bot" 3 'Blocking: 0'; } | page reviews 1
 event automatic_base_change_succeeded 2 | page events 1
@@ -239,32 +246,44 @@ comment 3 'newest' | page comments 2
 run_step comments
 [[ "$(wc -l <"$comments" | tr -d ' ')" == 3 ]] || fail "comments: want 3 lines, got: $(cat "$comments")"
 jq -e -s '[.[].body] == ["**blocking**: first\nsecond line", "old", "newest"]
-    and .[0].line == 7 and .[0].path == "a.rs" and .[0].user == "github-actions[bot]"
+    and .[0].line == 7 and .[0].path == "a.rs"
     and (.[0] | has("diff_hunk") | not)' "$comments" >/dev/null ||
     fail "comments: wrong lines: $(cat "$comments")"
 
-# Before a second verdict every reply is one no review has checked.
+# Until a complete review, any reply may be one no review has checked. Another
+# reviewer's finding is rechecked as this review's own is.
 new_case recheck-first
-{ comment 1 'finding'; comment 2 'finding'; comment 3 'FIXED in x' 2; } | page comments 1
-assert_recheck recheck-first '[[2,[3]]]'
+{
+    comment 2 'finding'
+    comment 3 'FIXED in x' 2
+    comment 4 'a nit' | jq -c '.user.login = "coderabbitai[bot]"'
+} | page comments 1
+assert_recheck recheck-first '[[2,[3]],[4,[]]]'
 
-# The review before the last was submitted at minute 20, so the last one read
-# the comments after it: a reply at 25, while the last review ran, is still
-# unchecked, and one at 15 was checked.
+# The last complete review's run started at minute 22, so a reply at 25, while
+# it ran, is still unchecked, and one at 21 was checked. The complete one before
+# it names no start, so reading that one would recheck every reply. The
+# incomplete one after it started at minute 26 and may have checked none.
+# Comment 10, which nobody answered, is rechecked however old, or resolving its
+# thread in silence would pass. A new reply brings the old ones, since it may
+# correct one of them.
 new_case recheck-window
-{ review "$bot" 1 'Blocking: 1' 10; review "$bot" 2 'Blocking: 0' 20; review "$bot" 3 'Blocking: 0' 30; } | page reviews 1
+{
+    review "$bot" 2 'Blocking: 0' 20
+    review "$bot" 3 "Blocking: 0"$'\n'"Started: $(at 22)" 30
+    review "$bot" 4 $'Blocking: incomplete\nStarted: '"$(at 26)" 41
+} | page reviews 1
 {
     comment 1 'a'
-    comment 2 'FIXED' 1 15
+    comment 2 'FIXED' 1 21
     comment 3 'b'
     comment 4 'FIXED' 3 25
-    comment 5 'c'
-    comment 6 'FIXED' 5 35
     comment 7 'd'
     comment 8 'FIXED' 7 12
     comment 9 'still broken?' 7 40
+    comment 10 'e'
 } | page comments 1
-assert_recheck recheck-window '[[3,[4]],[5,[6]],[7,[9]]]'
+assert_recheck recheck-window '[[3,[4]],[7,[8,9]],[10,[]]]'
 
 # The lines of the title and body the step lists for the scope, or "none" when
 # it names no file and the whole title and body stay in scope.
@@ -278,12 +297,12 @@ assert_edited() {
     [[ "$got" == "$want" ]] || fail "$name: edited '$got', want '$want'"
 }
 
-# judged <commit> [first line] [minute]: the bot's summary at <commit> of the
+# judged <commit> [first line]: the bot's summary at <commit> of the
 # case's title and body as they are now, with the `Text:` line step 3 asks for,
 # its hash the scope step's own.
 judged() {
     run_step "$(basename "$PAGES")-judged"
-    review "$bot" "$1" "$(printf '%s\nText: %s\n\n**Verdict:** fine' "${2:-Blocking: 0}" "$text_hash")" "${3:-$1}"
+    review "$bot" "$1" "$(printf '%s\nText: %s\n\n**Verdict:** fine' "${2:-Blocking: 0}" "$text_hash")"
 }
 # edit <title or body> <text>: the case's event edits that field to <text>.
 edit() {
@@ -338,12 +357,12 @@ judged 8 | page reviews 1
 edit title 'new title'
 assert_edited edit-after-push none
 new_case edit-after-incomplete
-{ judged 9; judged 9 'Blocking: incomplete' 10; } | page reviews 1
+{ judged 9; judged 9 'Blocking: incomplete'; } | page reviews 1
 edit title 'new title'
 assert_edited edit-after-incomplete none
 new_case edit-after-base-change
 judged 9 | page reviews 1
-event base_ref_changed 5 | page events 1
+event base_ref_changed 10 | page events 1
 edit title 'new title'
 assert_edited edit-after-base-change none
 new_case edit-after-lost-run
@@ -429,7 +448,7 @@ echo three >"$repo/p3" && g add p3 && g commit -qm p3
 verdict() {
     local c="$1" inc="$2"
     shift 2
-    jq -nc --arg c "$c" --argjson inc "$inc" '{commit_id: $c, submitted_at: "", incomplete: $inc, read: $ARGS.positional}' --args "$@"
+    jq -nc --arg c "$c" --argjson inc "$inc" '{commit_id: $c, incomplete: $inc, read: $ARGS.positional}' --args "$@"
 }
 # Runs the step as run $1 at head $2 in $repo, over the verdicts on stdin;
 # units_of and whole_of read its outputs.
@@ -449,7 +468,7 @@ run_diff_in() {
 units_of() { sed -n 's/^units=//p' "$work/diff-$1.out"; }
 whole_of() { sed -n 's/^whole=//p' "$work/diff-$1.out"; }
 # The paths the scope of run $1 names, sorted.
-paths() { sed -E 's/^- [^ ]+ (.*):[^:]*$/\1/' "$(units_of "$1")" | sort | tr '\n' ' '; }
+paths() { sed -nE 's/^- [^ ]+ (.*):[^:]*$/\1/p' "$(units_of "$1")" | sort | tr '\n' ' '; }
 # The ids of the units in file $2 in the scope of run $1, one per line.
 ids_of() { awk -v p="$2" 'substr($0, index($0, $3)) ~ "^" p ":" { print $2 }' "$(units_of "$1")"; }
 
@@ -580,6 +599,19 @@ verdict "$one" false | run_diff unmarked "$(g rev-parse HEAD)"
 [[ "$(paths unmarked)" == "lock rec/a b rec/gone rec/new " ]] ||
     fail "diff unmarked: want the files the base unmarked since a complete review, got: $(paths unmarked)"
 
+# The scope comes in parts, one for each upkeep-reviewer: units join a part until
+# the next would take it past the limit.
+repo="$work/parts"
+git init -q -b main "$repo"
+seq 40 >"$repo/b" && g add b && g commit -qm b && g update-ref refs/remotes/origin/main main
+g switch -qc pr
+seq 100000 104000 >"$repo/a"
+{ seq 100000 101200 && seq 20 && seq 100000 101200 && seq 21 40 && seq 100000 101200; } >"$repo/b"
+g add a b && g commit -qm one
+run_diff parts "$(g rev-parse HEAD)" </dev/null
+[[ "$(sed -E 's/^- [^ ]+ (.*):.*/\1/' "$(units_of parts)" | tr '\n' ' ')" == "Part 1 a b Part 2 b b " ]] ||
+    fail "diff parts: want a and b's first hunk, then b's other two, got: $(cat "$(units_of parts)")"
+
 # claude-code-action splits claude_args like a shell before the CLI reads
 # --settings and --agents as JSON, and review.yml runs this workflow from main,
 # so an apostrophe ending a quote early (.github#28) breaks every repo's review
@@ -589,25 +621,34 @@ action='.jobs.claude-review.steps[] | select(.uses // "" | test("^anthropics/cla
 claude_args="$(yq -e -r "$action | .with.claude_args" "$WORKFLOW_FILE")"
 prompt="$(yq -e -r "$action | .with.prompt" "$WORKFLOW_FILE")"
 CLAUDE_ARGS="$claude_args" PROMPT="$prompt" python3 -I -c '
-import json, os, shlex
+import json, os, re, shlex
 args = shlex.split(os.environ["CLAUDE_ARGS"])
 json.loads(args[args.index("--settings") + 1])
 agents = json.loads(args[args.index("--agents") + 1])
-for agent in ("correctness-reviewer", "design-reviewer", "verifier"):
-    assert agent in os.environ["PROMPT"], f"the prompt names no {agent}"
+spawns = re.findall(r"[Ss]pawn (.*?)(?: for each| per |, given|\.)", os.environ["PROMPT"])
+named = {name for spawn in spawns for name in re.findall(r"(?:the|one|an?) ([a-z-]+)", spawn)}
+assert named == set(agents), f"the prompt spawns {named}, --agents holds {set(agents)}"
+for agent in agents:
     assert isinstance(agents[agent]["tools"], list), f"--agents gives {agent} no tools"
-' || fail "claude_args: --settings and --agents must split into JSON that gives each listed agent its tools"
+' || fail "claude_args: --settings and --agents must split into JSON, the agents there the ones the prompt spawns, each given its tools"
 
-# Step 3's `Read:` and `Text:` lines are what the model writes; read-back and
-# judged hold VERDICTS to lines the steps wrote, and these hold the prompt to
-# the same format, so a reworded prompt can't leave every unit, or the whole
-# title and body, in scope forever.
+# Step 3's `Read:`, `Text:` and `Started:` lines are what the model writes;
+# read-back, judged and base-changed hold VERDICTS to their format, and these
+# hold the prompt to it, so a reworded prompt can't leave every unit, or the
+# whole title and body, in scope forever.
 # shellcheck disable=SC2016 # the backticks are the prompt's own, not expansions
 [[ "$prompt" == *'an incomplete one ends with a `Read:` line, then the `- <id> <path>:<range>` line of each scope unit'* ]] ||
     fail "prompt: step 3 no longer asks for the \`Read:\` format VERDICTS parses"
+# A unit listed as read leaves the next run's scope, unjudged if a stage is lost.
+# shellcheck disable=SC2016 # the backticks are the prompt's own, not expansions
+[[ "$prompt" == *'whose `Part` has a complete upkeep review and a complete skeptic'*'whose candidates each have a verifier'*'if kept and not a recheck with no reply, a comment from step 2'* ]] ||
+    fail "prompt: step 3 lists a unit whose upkeep review, skeptic, verifier or posted finding is missing"
 # shellcheck disable=SC2016 # the backticks and the expression are the prompt's own
 [[ "$prompt" == *'its second line is exactly `Text: ${{ steps.scope.outputs.text_hash }}`'* ]] ||
     fail "prompt: step 3 no longer asks for the \`Text:\` line VERDICTS parses"
+# shellcheck disable=SC2016 # the backticks and the expression are the prompt's own
+[[ "$prompt" == *'its third exactly `Started: ${{ steps.start.outputs.at }}`'* ]] ||
+    fail "prompt: step 3 no longer asks for the \`Started:\` line VERDICTS parses"
 [[ "$(yq -r "$action | .with.classify_inline_comments" "$WORKFLOW_FILE")" == false ]] ||
     fail "classify_inline_comments: buffering would post inline reviews after the summary VERDICT needs as the newest"
 
