@@ -205,11 +205,11 @@ new_case incomplete-listed
 } | page reviews 1
 assert_verdicts incomplete-listed "1/C/ 2/I/0123456789ab,0123456789ac.2"
 
-# After a manual base change only reviews a job timeout later count: 40 may
-# come from a run in flight at the change at 20, so only 55, a minute later,
-# does. The older change at 2, alone on page 1, catches reading the oldest
-# change or one page.
-# GitHub's own retarget keeps them.
+# After a manual base change only reviews a job timeout later count. Commit 40's
+# comes exactly that long after the change at minute 20, so a run in flight at
+# the change may have sent it; commit 55's comes a minute later and counts. The
+# older change at minute 2, alone on page 1, catches reading the oldest change
+# or one page. GitHub's own retarget keeps them.
 new_case base-changed
 { review "$bot" 1 'Blocking: 0'; review "$bot" 40 'Blocking: 0' $((20 + run_minutes)); review "$bot" 55 'Blocking: 0' $((21 + run_minutes)); } | page reviews 1
 { event labeled 1; event base_ref_changed 2; } | page events 1
@@ -619,6 +619,10 @@ for agent in ("correctness-reviewer", "design-reviewer", "upkeep-reviewer", "ske
 # shellcheck disable=SC2016 # the backticks are the prompt's own, not expansions
 [[ "$prompt" == *'an incomplete one ends with a `Read:` line, then the `- <id> <path>:<range>` line of each scope unit'* ]] ||
     fail "prompt: step 3 no longer asks for the \`Read:\` format VERDICTS parses"
+# A unit listed as read leaves the next run's scope, unjudged if a stage is lost.
+# shellcheck disable=SC2016 # the backticks are the prompt's own, not expansions
+[[ "$prompt" == *'whose `Part` has a complete upkeep review and a complete skeptic'*'whose candidates each have a verifier'* ]] ||
+    fail "prompt: step 3 lists a unit whose upkeep review, skeptic or verifier is missing"
 # shellcheck disable=SC2016 # the backticks and the expression are the prompt's own
 [[ "$prompt" == *'its second line is exactly `Text: ${{ steps.scope.outputs.text_hash }}`'* ]] ||
     fail "prompt: step 3 no longer asks for the \`Text:\` line VERDICTS parses"
