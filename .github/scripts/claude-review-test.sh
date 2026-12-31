@@ -207,7 +207,7 @@ assert_verdicts incomplete-listed "1/C/ 2/I/0123456789ab,0123456789ac.2"
 # After a manual base change only a review whose run started later counts: not
 # commit 40's, sent after the change at minute 20 by a run in flight at it. The
 # older change at minute 2, alone on page 1, catches reading the oldest change or
-# one page. GitHub's own retarget keeps them.
+# one page.
 new_case base-changed
 {
     review "$bot" 40 $'Blocking: 0\nStarted: '"$(at 19)"
@@ -223,6 +223,7 @@ review "$bot" 1 $'Blocking: 0\nStarted: '"$(at 3)" 4 | page reviews 1
 event base_ref_changed 5 | page events 1
 { comment 1 'finding'; comment 2 'fixed' 1; } | page comments 1
 assert_recheck recheck-base-changed '[]'
+# GitHub's own retarget drops no review.
 new_case auto-retarget
 { review "$bot" 1 'Blocking: 0'; review "$bot" 3 'Blocking: 0'; } | page reviews 1
 event automatic_base_change_succeeded 2 | page events 1
@@ -249,7 +250,7 @@ jq -e -s '[.[].body] == ["**blocking**: first\nsecond line", "old", "newest"]
     and (.[0] | has("diff_hunk") | not)' "$comments" >/dev/null ||
     fail "comments: wrong lines: $(cat "$comments")"
 
-# Until a complete review every reply is one no review has checked. Another
+# Until a complete review, any reply may be one no review has checked. Another
 # reviewer's unanswered comment was never verified.
 new_case recheck-first
 {
@@ -622,8 +623,8 @@ import json, os, re, shlex
 args = shlex.split(os.environ["CLAUDE_ARGS"])
 json.loads(args[args.index("--settings") + 1])
 agents = json.loads(args[args.index("--agents") + 1])
-spawns = re.findall(r"[Ss]pawn (.*?) (?:for each|per) ", os.environ["PROMPT"])
-named = {name for spawn in spawns for name in re.findall(r"(?:the|one) ([a-z-]+)", spawn)}
+spawns = re.findall(r"[Ss]pawn (.*?)(?: for each| per |, given|\.)", os.environ["PROMPT"])
+named = {name for spawn in spawns for name in re.findall(r"(?:the|one|an?) ([a-z-]+)", spawn)}
 assert named == set(agents), f"the prompt spawns {named}, --agents holds {set(agents)}"
 for agent in agents:
     assert isinstance(agents[agent]["tools"], list), f"--agents gives {agent} no tools"
@@ -638,7 +639,7 @@ for agent in agents:
     fail "prompt: step 3 no longer asks for the \`Read:\` format VERDICTS parses"
 # A unit listed as read leaves the next run's scope, unjudged if a stage is lost.
 # shellcheck disable=SC2016 # the backticks are the prompt's own, not expansions
-[[ "$prompt" == *'whose `Part` has a complete upkeep review and a complete skeptic'*'whose candidates each have a verifier'*'a comment on the PR'* ]] ||
+[[ "$prompt" == *'whose `Part` has a complete upkeep review and a complete skeptic'*'whose candidates each have a verifier'*'s answer and lack no such comment'* ]] ||
     fail "prompt: step 3 lists a unit whose upkeep review, skeptic, verifier or posted finding is missing"
 # shellcheck disable=SC2016 # the backticks and the expression are the prompt's own
 [[ "$prompt" == *'its second line is exactly `Text: ${{ steps.scope.outputs.text_hash }}`'* ]] ||
