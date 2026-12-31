@@ -15,9 +15,8 @@ verdicts_jq="$(yq -e -r "$step | .env.VERDICTS" "$WORKFLOW_FILE")"
 comment_jq="$(yq -e -r "$step | .env.COMMENT" "$WORKFLOW_FILE")"
 recheck_jq="$(yq -e -r "$step | .env.RECHECK" "$WORKFLOW_FILE")"
 base_changes_jq="$(yq -e -r "$step | .env.BASE_CHANGES" "$WORKFLOW_FILE")"
-run_minutes="$(yq -e -r "$step | .env.RUN_MINUTES" "$WORKFLOW_FILE")"
-[[ "$run_minutes" == "$(yq -e -r '.jobs.claude-review.timeout-minutes' "$WORKFLOW_FILE")" ]] ||
-    fail "the scope step's RUN_MINUTES is not the job's timeout-minutes"
+REVIEWER="$(yq -e -r '.jobs.claude-review.env.REVIEWER' "$WORKFLOW_FILE")"
+export REVIEWER
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -102,7 +101,7 @@ export -f gh
 
 # A commit by number, or a real one as it is.
 sha() { if [[ "$1" =~ ^[0-9a-f]{40}$ ]]; then echo "$1"; else printf '%040d' "$1"; fi; }
-at() { printf '2026-01-01T%02d:%02d:00Z' $(($1 / 60)) $(($1 % 60)); }
+at() { printf '2026-01-01T00:%02d:00Z' "$1"; }
 # review <author> <commit> <body> [minute submitted, default the commit's number]
 review() {
     jq -nc --arg by "$1" --arg sha "$(sha "$2")" --arg body "$3" --arg at "$(at "${4:-$2}")" \
@@ -126,7 +125,7 @@ scope_step() {
         '{base: {ref: $ref}, $title, body: (if $body == "" then null else $body end)}' >"$PAGES/pull.1.json"
     PAGES="$PAGES" GITHUB_REPOSITORY=org/repo PR=7 RUNNER_TEMP="$work/$1.tmp" GITHUB_OUTPUT="$work/$1.out" \
         VERDICTS="$verdicts_jq" COMMENT="$comment_jq" RECHECK="$recheck_jq" BASE_CHANGES="$base_changes_jq" BASE_REF=main \
-        RUN_MINUTES="$run_minutes" HEAD="$(sha 9)" CHANGES="$changes" bash --noprofile --norc -eo pipefail -c "$script"
+        HEAD="$(sha 9)" CHANGES="$changes" bash --noprofile --norc -eo pipefail -c "$script"
 }
 
 # The same, failing the test unless it passes, and sets $dir, $comments,
@@ -205,18 +204,23 @@ new_case incomplete-listed
 } | page reviews 1
 assert_verdicts incomplete-listed "1/C/ 2/I/0123456789ab,0123456789ac.2"
 
-# After a manual base change only reviews a job timeout later count. Commit 40's
-# comes exactly that long after the change at minute 20, so a run in flight at
-# the change may have sent it; commit 55's comes a minute later and counts. The
-# older change at minute 2, alone on page 1, catches reading the oldest change
-# or one page. GitHub's own retarget keeps them.
+# After a manual base change only a review whose run started later counts: not
+# commit 40's, sent after the change at minute 20 by a run in flight at it, nor
+# commit 41's, which says no start. The older change at minute 2, alone on page
+# 1, catches reading the oldest change or one page. GitHub's own retarget keeps
+# them.
 new_case base-changed
-{ review "$bot" 1 'Blocking: 0'; review "$bot" 40 'Blocking: 0' $((20 + run_minutes)); review "$bot" 55 'Blocking: 0' $((21 + run_minutes)); } | page reviews 1
+{
+    review "$bot" 1 $'Blocking: 0\nStarted: '"$(at 0)"
+    review "$bot" 40 $'Blocking: 0\nStarted: '"$(at 19)"
+    review "$bot" 41 'Blocking: 0'
+    review "$bot" 55 $'Blocking: 0\nStarted: '"$(at 21)"
+} | page reviews 1
 { event labeled 1; event base_ref_changed 2; } | page events 1
 event base_ref_changed 20 | page events 2
 { comment 2 'finding'; comment 6 'fixed' 2 2; } | page comments 1
 assert_verdicts base-changed "55/C/"
-# The replay drops them, the recheck window does not: review 40 read the reply.
+# The replay drops them, the recheck window does not: review 41 read the reply.
 assert_recheck base-changed '[]'
 new_case auto-retarget
 { review "$bot" 1 'Blocking: 0'; review "$bot" 3 'Blocking: 0'; } | page reviews 1
@@ -244,23 +248,29 @@ jq -e -s '[.[].body] == ["**blocking**: first\nsecond line", "old", "newest"]
     and (.[0] | has("diff_hunk") | not)' "$comments" >/dev/null ||
     fail "comments: wrong lines: $(cat "$comments")"
 
-# Before a second verdict every reply is one no review has checked. A finding of
-# this review that nobody answered is rechecked too, or resolving its thread in
-# silence would pass; another reviewer's unanswered comment was never verified.
+# Before a second verdict every reply is one no review has checked. Another
+# reviewer's unanswered comment was never verified.
 new_case recheck-first
 {
-    comment 1 'finding'
     comment 2 'finding'
     comment 3 'FIXED in x' 2
     comment 4 'a nit' | jq -c '.user.login = "coderabbitai[bot]"'
 } | page comments 1
-assert_recheck recheck-first '[[1,[]],[2,[3]]]'
+assert_recheck recheck-first '[[2,[3]]]'
 
-# The review before the last was submitted at minute 20, so the last one read
-# the comments after it: a reply at 25, while the last review ran, is still
-# unchecked, and one at 15 was checked.
+# The complete review before the last was submitted at minute 20, so the last
+# one read the comments after it: a reply at 25, while that one ran, is still
+# unchecked, and one at 15 was checked. The incomplete ones after it may have
+# checked none. Comment 10, a finding of this review that nobody answered, is
+# rechecked however old, or resolving its thread in silence would pass.
 new_case recheck-window
-{ review "$bot" 1 'Blocking: 1' 10; review "$bot" 2 'Blocking: 0' 20; review "$bot" 3 'Blocking: 0' 30; } | page reviews 1
+{
+    review "$bot" 1 'Blocking: 1' 10
+    review "$bot" 2 'Blocking: 0' 20
+    review "$bot" 3 'Blocking: 0' 30
+    review "$bot" 4 'Blocking: incomplete' 41
+    review "$bot" 5 'Blocking: incomplete' 42
+} | page reviews 1
 {
     comment 1 'a'
     comment 2 'FIXED' 1 15
@@ -589,18 +599,18 @@ verdict "$one" false | run_diff unmarked "$(g rev-parse HEAD)"
 [[ "$(paths unmarked)" == "lock rec/a b rec/gone rec/new " ]] ||
     fail "diff unmarked: want the files the base unmarked since a complete review, got: $(paths unmarked)"
 
-# The scope comes in parts, one for each upkeep-reviewer: files join a part until
-# the next would take it past the limit, and one file is never split.
+# The scope comes in parts, one for each upkeep-reviewer: units join a part until
+# the next would take it past the limit.
 repo="$work/parts"
 git init -q -b main "$repo"
 g commit -q --allow-empty -m b && g update-ref refs/remotes/origin/main main
 g switch -qc pr
-seq 100000 104000 >"$repo/a" && seq 100000 104000 >"$repo/b" && echo small >"$repo/c"
-seq 100000 109000 >"$repo/d" && echo small >"$repo/e"
-g add a b c d e && g commit -qm one
+seq 100000 104000 >"$repo/a"
+for f in b c d; do seq 100000 101200 >"$repo/$f"; done
+g add a b c d && g commit -qm one
 run_diff parts "$(g rev-parse HEAD)" </dev/null
-[[ "$(sed -E 's/^- [^ ]+ (.*):.*/\1/' "$(units_of parts)" | tr '\n' ' ')" == "Part 1 a Part 2 b c Part 3 d Part 4 e " ]] ||
-    fail "diff parts: want a, then b and c, then d alone though past the limit, then e, got: $(cat "$(units_of parts)")"
+[[ "$(sed -E 's/^- [^ ]+ (.*):.*/\1/' "$(units_of parts)" | tr '\n' ' ')" == "Part 1 a b Part 2 c d " ]] ||
+    fail "diff parts: want a and b, then c and d, got: $(cat "$(units_of parts)")"
 
 # claude-code-action splits claude_args like a shell before the CLI reads
 # --settings and --agents as JSON, and review.yml runs this workflow from main,
@@ -615,25 +625,28 @@ import json, os, shlex
 args = shlex.split(os.environ["CLAUDE_ARGS"])
 json.loads(args[args.index("--settings") + 1])
 agents = json.loads(args[args.index("--agents") + 1])
-for agent in ("correctness-reviewer", "design-reviewer", "upkeep-reviewer", "skeptic", "verifier"):
+for agent in agents:
     assert agent in os.environ["PROMPT"], f"the prompt names no {agent}"
     assert isinstance(agents[agent]["tools"], list), f"--agents gives {agent} no tools"
-' || fail "claude_args: --settings and --agents must split into JSON that gives each listed agent its tools"
+' || fail "claude_args: --settings and --agents must split into JSON that gives each agent the prompt names its tools"
 
-# Step 3's `Read:` and `Text:` lines are what the model writes; read-back and
-# judged hold VERDICTS to lines the steps wrote, and these hold the prompt to
-# the same format, so a reworded prompt can't leave every unit, or the whole
-# title and body, in scope forever.
+# Step 3's `Read:`, `Text:` and `Started:` lines are what the model writes;
+# read-back, judged and base-changed hold VERDICTS to lines the steps wrote, and
+# these hold the prompt to the same format, so a reworded prompt can't leave
+# every unit, or the whole title and body, in scope forever.
 # shellcheck disable=SC2016 # the backticks are the prompt's own, not expansions
 [[ "$prompt" == *'an incomplete one ends with a `Read:` line, then the `- <id> <path>:<range>` line of each scope unit'* ]] ||
     fail "prompt: step 3 no longer asks for the \`Read:\` format VERDICTS parses"
 # A unit listed as read leaves the next run's scope, unjudged if a stage is lost.
 # shellcheck disable=SC2016 # the backticks are the prompt's own, not expansions
-[[ "$prompt" == *'whose `Part` has a complete upkeep review and a complete skeptic'*'whose candidates each have a verifier'* ]] ||
-    fail "prompt: step 3 lists a unit whose upkeep review, skeptic or verifier is missing"
+[[ "$prompt" == *'whose `Part` has a complete upkeep review and a complete skeptic'*'whose candidates each have a verifier'*'a line of the diff if kept'* ]] ||
+    fail "prompt: step 3 lists a unit whose upkeep review, skeptic, verifier or posted finding is missing"
 # shellcheck disable=SC2016 # the backticks and the expression are the prompt's own
 [[ "$prompt" == *'its second line is exactly `Text: ${{ steps.scope.outputs.text_hash }}`'* ]] ||
     fail "prompt: step 3 no longer asks for the \`Text:\` line VERDICTS parses"
+# shellcheck disable=SC2016 # the backticks and the expression are the prompt's own
+[[ "$prompt" == *'its third exactly `Started: ${{ steps.start.outputs.at }}`'* ]] ||
+    fail "prompt: step 3 no longer asks for the \`Started:\` line VERDICTS parses"
 [[ "$(yq -r "$action | .with.classify_inline_comments" "$WORKFLOW_FILE")" == false ]] ||
     fail "classify_inline_comments: buffering would post inline reviews after the summary VERDICT needs as the newest"
 
