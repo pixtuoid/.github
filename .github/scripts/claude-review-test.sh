@@ -251,20 +251,20 @@ jq -e -s '[.[].body] == ["**blocking**: first\nsecond line", "old", "newest"]
     fail "comments: wrong lines: $(cat "$comments")"
 
 # Until a complete review, any reply may be one no review has checked. Another
-# reviewer's unanswered comment was never verified.
+# reviewer's finding is rechecked as this review's own is.
 new_case recheck-first
 {
     comment 2 'finding'
     comment 3 'FIXED in x' 2
     comment 4 'a nit' | jq -c '.user.login = "coderabbitai[bot]"'
 } | page comments 1
-assert_recheck recheck-first '[[2,[3]]]'
+assert_recheck recheck-first '[[2,[3]],[4,[]]]'
 
 # The last complete review's run started at minute 22, so a reply at 25, while it
 # ran, is still unchecked, and one at 21 was checked. The incomplete one after it
-# may have checked none. Comment 10, a finding of this review that nobody
-# answered, is rechecked however old, or resolving its thread in silence would
-# pass. A new reply brings the old ones, since it may correct one of them.
+# may have checked none. Comment 10, which nobody answered, is rechecked however
+# old, or resolving its thread in silence would pass. A new reply brings the old
+# ones, since it may correct one of them.
 new_case recheck-window
 {
     review "$bot" 2 'Blocking: 0' 20
