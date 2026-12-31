@@ -104,9 +104,9 @@ mutation depth on hot logic, silent failure, deep modules, the CI pipeline,
 and upkeep, the Proportion lens's "delete it" over every mechanism; then a
 system lens (decomposition, dependency directions) and a one-source census.
 Each pre-existing defect a review noted on a closed PR, merged or not, is a
-finding too unless a reply refuted it, and one fixed since fails its skeptic
+finding too unless a reply refuted it, and one fixed since fails its verifier
 like any other.
-Each finding's own skeptic tries to refute it by default, and a security or
+Each finding's own verifier tries to refute it by default, and a security or
 concurrency finding gets two or three differentiated ones, kept on a
 majority. Loop until two consecutive rounds come back empty, then ask which
 modality no round ran and run it. Dedup and rank the survivors for the owner,
