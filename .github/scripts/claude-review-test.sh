@@ -449,7 +449,7 @@ run_diff_in() {
 units_of() { sed -n 's/^units=//p' "$work/diff-$1.out"; }
 whole_of() { sed -n 's/^whole=//p' "$work/diff-$1.out"; }
 # The paths the scope of run $1 names, sorted.
-paths() { sed -E 's/^- [^ ]+ (.*):[^:]*$/\1/' "$(units_of "$1")" | sort | tr '\n' ' '; }
+paths() { sed -nE 's/^- [^ ]+ (.*):[^:]*$/\1/p' "$(units_of "$1")" | sort | tr '\n' ' '; }
 # The ids of the units in file $2 in the scope of run $1, one per line.
 ids_of() { awk -v p="$2" 'substr($0, index($0, $3)) ~ "^" p ":" { print $2 }' "$(units_of "$1")"; }
 
@@ -579,6 +579,19 @@ g switch -q pr && g merge -q --no-edit main
 verdict "$one" false | run_diff unmarked "$(g rev-parse HEAD)"
 [[ "$(paths unmarked)" == "lock rec/a b rec/gone rec/new " ]] ||
     fail "diff unmarked: want the files the base unmarked since a complete review, got: $(paths unmarked)"
+
+# The scope comes in parts, one for each upkeep-reviewer: files join a part until
+# the next would take it past the limit, and one file is never split.
+repo="$work/parts"
+git init -q -b main "$repo"
+g commit -q --allow-empty -m b && g update-ref refs/remotes/origin/main main
+g switch -qc pr
+seq 100000 104000 >"$repo/a" && seq 100000 104000 >"$repo/b" && echo small >"$repo/c"
+seq 100000 109000 >"$repo/d" && echo small >"$repo/e"
+g add a b c d e && g commit -qm one
+run_diff parts "$(g rev-parse HEAD)" </dev/null
+[[ "$(sed -E 's/^- [^ ]+ (.*):.*/\1/' "$(units_of parts)" | tr '\n' ' ')" == "Part 1 a Part 2 b c Part 3 d Part 4 e " ]] ||
+    fail "diff parts: want a, then b and c, then d alone though past the limit, then e, got: $(cat "$(units_of parts)")"
 
 # claude-code-action splits claude_args like a shell before the CLI reads
 # --settings and --agents as JSON, and review.yml runs this workflow from main,
