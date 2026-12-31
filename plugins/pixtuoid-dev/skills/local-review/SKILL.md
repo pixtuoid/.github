@@ -60,11 +60,12 @@ so running it here first folds them into one commit.
    such as one a REVIEW.md Do not flag covers or a comment on the item
    documents as deliberate, and answer it as the org rules' Review findings
    say.
-5. **Fold** the accepted findings into one commit, and append each kept
-   finding to the ledger with the fold's sha or the refutation, and the rest of
-   its disposition as the org rules' Review findings say. While the fold fixes
-   a blocking finding, rerun steps 1–4 at it. The CI review judges a fold that
-   fixes none.
+5. **Fold** the accepted findings into one commit, but a `pre-existing` one
+   fixed here into a commit of its own, as the org rules' Refactor bullet says.
+   Append each kept finding to the ledger with its fold's sha or the
+   refutation, and the rest of its disposition as the org rules' Review findings
+   say. While a fold fixes a blocking finding, rerun steps 1–4 at it. The CI
+   review judges a fold that fixes none.
 6. **Name the head** this review ended on in the PR body once the PR's head is
    that head, as the org rules' Local review bullet says, beside the result of
    each must-run item REVIEW.md lists that the change touches, run on that head,
@@ -76,9 +77,12 @@ so running it here first folds them into one commit.
 
    ```sh
    pr=<number>; head=$(gh pr view $pr --json headRefOid -q .headRefOid)
-   # Off the diff's lines: `-f subject_type=file` in place of line and side.
+   # Off the diff's lines: the path, line and side step 2 of the CI review's
+   # prompt gives, the body opening with its location; where the diff neither
+   # adds nor deletes a line, `-f subject_type=file` on the diff's first file
+   # in place of line and side.
    gh api repos/{owner}/{repo}/pulls/$pr/comments -f commit_id=$head \
-     -f path=<path> -F line=<n> -f side=RIGHT -F body=@<finding file>
+     -f path=<path> -F line=<n> -f side=<RIGHT or LEFT> -F body=@<finding file>
    # Each thread's id beside its first comment, every page of them.
    threads='query($owner:String!,$name:String!,$n:Int!,$endCursor:String){repository(owner:$owner,name:$name){pullRequest(number:$n){reviewThreads(first:100,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{id isResolved path line comments(first:1){nodes{databaseId body}}}}}}}'
    gh api graphql --paginate -F owner='{owner}' -F name='{repo}' -F n=$pr -f query="$threads"
@@ -100,8 +104,9 @@ security threat model, concurrency and liveness, performance on hot paths,
 mutation depth on hot logic, silent failure, deep modules, the CI pipeline,
 and upkeep, the Proportion lens's "delete it" over every mechanism; then a
 system lens (decomposition, dependency directions) and a one-source census.
-Each `Pre-existing:` line the CI review summarized on a closed PR, merged or
-not, is a finding too, and one fixed since fails its skeptic like any other.
+Each pre-existing defect a review noted on a closed PR, merged or not, is a
+finding too unless a reply refuted it, and one fixed since fails its skeptic
+like any other.
 Each finding's own skeptic tries to refute it by default, and a security or
 concurrency finding gets two or three differentiated ones, kept on a
 majority. Loop until two consecutive rounds come back empty, then ask which
