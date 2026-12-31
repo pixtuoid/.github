@@ -109,8 +109,8 @@ review() {
 }
 # comment <id> <body> [id it replies to] [minute created, default the id]
 comment() {
-    jq -nc --argjson id "$1" --arg body "$2" --argjson to "${3:-null}" --arg at "$(at "${4:-$1}")" \
-        '{id: $id, in_reply_to_id: $to, created_at: $at, user: {login: "github-actions[bot]"}, path: "a.rs", line: null, original_line: 7, body: $body, diff_hunk: "@@"}'
+    jq -nc --arg by "$bot" --argjson id "$1" --arg body "$2" --argjson to "${3:-null}" --arg at "$(at "${4:-$1}")" \
+        '{id: $id, in_reply_to_id: $to, created_at: $at, user: {login: $by}, path: "a.rs", line: null, original_line: 7, body: $body, diff_hunk: "@@"}'
 }
 # event <type> <minute created>, an issue event of the PR.
 event() { jq -nc --arg ev "$1" --arg at "$(at "$2")" '{event: $ev, created_at: $at}'; }
@@ -211,12 +211,11 @@ assert_verdicts incomplete-listed "1/C/ 2/I/0123456789ab,0123456789ac.2"
 # them.
 new_case base-changed
 {
-    review "$bot" 1 $'Blocking: 0\nStarted: '"$(at 0)"
     review "$bot" 40 $'Blocking: 0\nStarted: '"$(at 19)"
     review "$bot" 41 'Blocking: 0'
     review "$bot" 55 $'Blocking: 0\nStarted: '"$(at 21)"
 } | page reviews 1
-{ event labeled 1; event base_ref_changed 2; } | page events 1
+event base_ref_changed 2 | page events 1
 event base_ref_changed 20 | page events 2
 { comment 2 'finding'; comment 6 'fixed' 2 2; } | page comments 1
 assert_verdicts base-changed "55/C/"
@@ -243,8 +242,8 @@ new_case comments
 comment 3 'newest' | page comments 2
 run_step comments
 [[ "$(wc -l <"$comments" | tr -d ' ')" == 3 ]] || fail "comments: want 3 lines, got: $(cat "$comments")"
-jq -e -s '[.[].body] == ["**blocking**: first\nsecond line", "old", "newest"]
-    and .[0].line == 7 and .[0].path == "a.rs" and .[0].user == "github-actions[bot]"
+jq -e -s --arg by "$bot" '[.[].body] == ["**blocking**: first\nsecond line", "old", "newest"]
+    and .[0].line == 7 and .[0].path == "a.rs" and .[0].user == $by
     and (.[0] | has("diff_hunk") | not)' "$comments" >/dev/null ||
     fail "comments: wrong lines: $(cat "$comments")"
 
@@ -258,32 +257,30 @@ new_case recheck-first
 } | page comments 1
 assert_recheck recheck-first '[[2,[3]]]'
 
-# The complete review before the last was submitted at minute 20, so the last
-# one read the comments after it: a reply at 25, while that one ran, is still
-# unchecked, and one at 15 was checked. The incomplete ones after it may have
-# checked none. Comment 10, a finding of this review that nobody answered, is
-# rechecked however old, or resolving its thread in silence would pass.
+# The last complete review's run started at minute 22, so a reply at 25, while it
+# ran, is still unchecked, and one at 21 was checked. The incomplete ones after
+# it may have checked none. Comment 10, a finding of this review that nobody
+# answered, is rechecked however old, or resolving its thread in silence would
+# pass.
 new_case recheck-window
 {
     review "$bot" 1 'Blocking: 1' 10
     review "$bot" 2 'Blocking: 0' 20
-    review "$bot" 3 'Blocking: 0' 30
+    review "$bot" 3 "Blocking: 0"$'\n'"Started: $(at 22)" 30
     review "$bot" 4 'Blocking: incomplete' 41
     review "$bot" 5 'Blocking: incomplete' 42
 } | page reviews 1
 {
     comment 1 'a'
-    comment 2 'FIXED' 1 15
+    comment 2 'FIXED' 1 21
     comment 3 'b'
     comment 4 'FIXED' 3 25
-    comment 5 'c'
-    comment 6 'FIXED' 5 35
     comment 7 'd'
     comment 8 'FIXED' 7 12
     comment 9 'still broken?' 7 40
     comment 10 'e'
 } | page comments 1
-assert_recheck recheck-window '[[3,[4]],[5,[6]],[7,[9]],[10,[]]]'
+assert_recheck recheck-window '[[3,[4]],[7,[9]],[10,[]]]'
 
 # The lines of the title and body the step lists for the scope, or "none" when
 # it names no file and the whole title and body stay in scope.
@@ -362,7 +359,7 @@ edit title 'new title'
 assert_edited edit-after-incomplete none
 new_case edit-after-base-change
 judged 9 | page reviews 1
-event base_ref_changed 5 | page events 1
+event base_ref_changed 10 | page events 1
 edit title 'new title'
 assert_edited edit-after-base-change none
 new_case edit-after-lost-run
@@ -448,7 +445,7 @@ echo three >"$repo/p3" && g add p3 && g commit -qm p3
 verdict() {
     local c="$1" inc="$2"
     shift 2
-    jq -nc --arg c "$c" --argjson inc "$inc" '{commit_id: $c, submitted_at: "", incomplete: $inc, read: $ARGS.positional}' --args "$@"
+    jq -nc --arg c "$c" --argjson inc "$inc" '{commit_id: $c, incomplete: $inc, read: $ARGS.positional}' --args "$@"
 }
 # Runs the step as run $1 at head $2 in $repo, over the verdicts on stdin;
 # units_of and whole_of read its outputs.
@@ -603,14 +600,14 @@ verdict "$one" false | run_diff unmarked "$(g rev-parse HEAD)"
 # the next would take it past the limit.
 repo="$work/parts"
 git init -q -b main "$repo"
-g commit -q --allow-empty -m b && g update-ref refs/remotes/origin/main main
+seq 40 >"$repo/b" && g add b && g commit -qm b && g update-ref refs/remotes/origin/main main
 g switch -qc pr
 seq 100000 104000 >"$repo/a"
-for f in b c d; do seq 100000 101200 >"$repo/$f"; done
-g add a b c d && g commit -qm one
+{ seq 100000 101200 && seq 20 && seq 100000 101200 && seq 21 40 && seq 100000 101200; } >"$repo/b"
+g add a b && g commit -qm one
 run_diff parts "$(g rev-parse HEAD)" </dev/null
-[[ "$(sed -E 's/^- [^ ]+ (.*):.*/\1/' "$(units_of parts)" | tr '\n' ' ')" == "Part 1 a b Part 2 c d " ]] ||
-    fail "diff parts: want a and b, then c and d, got: $(cat "$(units_of parts)")"
+[[ "$(sed -E 's/^- [^ ]+ (.*):.*/\1/' "$(units_of parts)" | tr '\n' ' ')" == "Part 1 a b Part 2 b b " ]] ||
+    fail "diff parts: want a and b's first hunk, then b's other two, got: $(cat "$(units_of parts)")"
 
 # claude-code-action splits claude_args like a shell before the CLI reads
 # --settings and --agents as JSON, and review.yml runs this workflow from main,
@@ -621,19 +618,20 @@ action='.jobs.claude-review.steps[] | select(.uses // "" | test("^anthropics/cla
 claude_args="$(yq -e -r "$action | .with.claude_args" "$WORKFLOW_FILE")"
 prompt="$(yq -e -r "$action | .with.prompt" "$WORKFLOW_FILE")"
 CLAUDE_ARGS="$claude_args" PROMPT="$prompt" python3 -I -c '
-import json, os, shlex
+import json, os, re, shlex
 args = shlex.split(os.environ["CLAUDE_ARGS"])
 json.loads(args[args.index("--settings") + 1])
 agents = json.loads(args[args.index("--agents") + 1])
+named = set(re.findall(r"\b(?:[a-z]+-reviewer|skeptic|verifier)\b", os.environ["PROMPT"]))
+assert named == set(agents), f"the prompt names {named}, --agents {set(agents)}"
 for agent in agents:
-    assert agent in os.environ["PROMPT"], f"the prompt names no {agent}"
     assert isinstance(agents[agent]["tools"], list), f"--agents gives {agent} no tools"
-' || fail "claude_args: --settings and --agents must split into JSON that gives each agent the prompt names its tools"
+' || fail "claude_args: --settings and --agents must split into JSON, the agents there the ones the prompt names, each given its tools"
 
 # Step 3's `Read:`, `Text:` and `Started:` lines are what the model writes;
-# read-back, judged and base-changed hold VERDICTS to lines the steps wrote, and
-# these hold the prompt to the same format, so a reworded prompt can't leave
-# every unit, or the whole title and body, in scope forever.
+# read-back, judged and base-changed hold VERDICTS to their format, and these
+# hold the prompt to it, so a reworded prompt can't leave every unit, or the
+# whole title and body, in scope forever.
 # shellcheck disable=SC2016 # the backticks are the prompt's own, not expansions
 [[ "$prompt" == *'an incomplete one ends with a `Read:` line, then the `- <id> <path>:<range>` line of each scope unit'* ]] ||
     fail "prompt: step 3 no longer asks for the \`Read:\` format VERDICTS parses"

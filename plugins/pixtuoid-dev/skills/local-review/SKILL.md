@@ -53,9 +53,9 @@ so running it here first folds them into one commit.
    A one-word, placeholder or partial return is no review of what it left out:
    re-run that reviewer alone on the units it did not judge whole.
 4. **Verify** every kept finding's premise yourself before fixing it: read the
-   comments on the item it names first. Refute one whose premise fails, on the
-   grounds the contract's verifier drops one, and answer it as the org rules'
-   Review findings say.
+   comments on the item it names first. Refute one whose premise fails, only on
+   a ground the `verifier` agent's prompt gives for a drop, and answer it as the
+   org rules' Review findings say.
 5. **Fold** the accepted findings into one commit, but a `pre-existing` one
    fixed here into a commit of its own, as the org rules' Refactor bullet says.
    Append each kept finding to the ledger with its fold's sha or the
