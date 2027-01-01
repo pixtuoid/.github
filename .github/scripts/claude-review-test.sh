@@ -620,7 +620,8 @@ run_diff parts "$(g rev-parse HEAD)" </dev/null
 action='.jobs.claude-review.steps[] | select(.uses // "" | test("^anthropics/claude-code-action@"))'
 claude_args="$(yq -e -r "$action | .with.claude_args" "$WORKFLOW_FILE")"
 prompt="$(yq -e -r "$action | .with.prompt" "$WORKFLOW_FILE")"
-CLAUDE_ARGS="$claude_args" PROMPT="$prompt" python3 -I -c '
+contract_step='.jobs.claude-review.steps[] | select(.id == "contract")'
+CLAUDE_ARGS="$claude_args" PROMPT="$prompt" CONTRACT="$(yq -e -r "$contract_step | .env.CONTRACT" "$WORKFLOW_FILE")" python3 -I -c '
 import json, os, re, shlex
 args = shlex.split(os.environ["CLAUDE_ARGS"])
 json.loads(args[args.index("--settings") + 1])
@@ -630,11 +631,13 @@ named = {name for spawn in spawns for name in re.findall(r"(?:the|one|an?) ([a-z
 assert named == set(agents), f"the prompt spawns {named}, --agents holds {set(agents)}"
 for agent in agents:
     assert isinstance(agents[agent]["tools"], list), f"--agents gives {agent} no tools"
-' || fail "claude_args: --settings and --agents must split into JSON, the agents there the ones the prompt spawns, each given its tools"
+# The contract deals its lenses out by name, and no spawn says which agent it is.
+for agent in set(re.findall(r"[a-z]+-reviewer", os.environ["CONTRACT"])):
+    assert agents[agent]["prompt"].startswith(f"You are the {agent}."), f"{agent} is not told its name"
+' || fail "claude_args: --settings and --agents must split into JSON, the agents there the ones the prompt spawns, each given its tools and, where the contract names it, its name"
 
 # The agents and the orchestrator get the contract from one file, which a step
 # writes: a flag or a prompt that names no written file reviews without one.
-contract_step='.jobs.claude-review.steps[] | select(.id == "contract")'
 mkdir "$work/contract"
 DIR="$work/contract" CONTRACT=$'a `b` $c\n- %s' GITHUB_OUTPUT="$work/contract.out" \
     bash --noprofile --norc -eo pipefail -c "$(yq -e -r "$contract_step | .run" "$WORKFLOW_FILE")" ||
