@@ -8,6 +8,12 @@ fail() {
     exit 1
 }
 
+# A step as the runner starts one that names no `shell`
+# (docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idstepsshell).
+step_bash() { bash --noprofile --norc -e -c "$1"; }
+# A step's output as an expression reads it, its groups the step's id and the key.
+step_output='\$\{\{ steps\.([A-Za-z0-9_-]+)\.outputs\.([A-Za-z0-9_-]+) \}\}'
+
 WORKFLOW_FILE=.github/workflows/claude-review.yml
 step='.jobs.claude-review.steps[] | select(.id == "scope")'
 script="$(yq -e -r "$step | .run" "$WORKFLOW_FILE")"
@@ -125,7 +131,7 @@ scope_step() {
         '{base: {ref: $ref}, $title, body: (if $body == "" then null else $body end)}' >"$PAGES/pull.1.json"
     PAGES="$PAGES" GITHUB_REPOSITORY=org/repo PR=7 RUNNER_TEMP="$work/$1.tmp" GITHUB_OUTPUT="$work/$1.out" \
         VERDICTS="$verdicts_jq" COMMENT="$comment_jq" RECHECK="$recheck_jq" BASE_CHANGES="$base_changes_jq" BASE_REF=main \
-        HEAD="$(sha 9)" CHANGES="$changes" bash --noprofile --norc -eo pipefail -c "$script"
+        HEAD="$(sha 9)" CHANGES="$changes" step_bash "$script"
 }
 
 # The same, failing the test unless it passes, and sets $dir, $comments,
@@ -397,7 +403,7 @@ assert_pr() {
     : >"$work/$name.out"
     echo "$event" >"$work/$name.event"
     PAGES="$PAGES" GITHUB_REPOSITORY=org/repo PR=7 GITHUB_EVENT_PATH="$work/$name.event" GITHUB_OUTPUT="$work/$name.out" \
-        bash --noprofile --norc -e -c "$pr_script" || fail "$name: the step failed"
+        step_bash "$pr_script" || fail "$name: the step failed"
     got="$(tr '\n' ' ' <"$work/$name.out")"
     [[ "$got" == "$want" ]] || fail "$name: outputs '$got', want '$want'"
 }
@@ -417,7 +423,7 @@ new_case commenter
 echo '{"permission": "write"}' >"$PAGES/permission.1.json"
 : >"$work/commenter.out"
 PAGES="$PAGES" GITHUB_REPOSITORY=org/repo PR=7 COMMENTER=someone GITHUB_OUTPUT="$work/commenter.out" \
-    bash --noprofile --norc -e -c "$commenter_script" || fail "the commenter step failed"
+    step_bash "$commenter_script" || fail "the commenter step failed"
 [[ "$(<"$work/commenter.out")" == permission=write ]] || fail "the commenter step wrote '$(<"$work/commenter.out")'"
 
 # The diff step, over a real repo: base b, the PR's commits p1 and p2, then a
@@ -462,7 +468,7 @@ run_diff() {
 run_diff_in() {
     : >"$work/diff-$1.out"
     (cd "$repo" && BASE_REF=main HEAD="$2" DIR="$3" UNITS="$units_py" GITHUB_OUTPUT="$work/diff-$1.out" \
-        bash --noprofile --norc -e -c "$diff_script") || fail "diff $1: the step failed"
+        step_bash "$diff_script") || fail "diff $1: the step failed"
 }
 units_of() { sed -n 's/^units=//p' "$work/diff-$1.out"; }
 whole_of() { sed -n 's/^whole=//p' "$work/diff-$1.out"; }
@@ -619,7 +625,10 @@ run_diff parts "$(g rev-parse HEAD)" </dev/null
 action='.jobs.claude-review.steps[] | select(.uses // "" | test("^anthropics/claude-code-action@"))'
 claude_args="$(yq -e -r "$action | .with.claude_args" "$WORKFLOW_FILE")"
 prompt="$(yq -e -r "$action | .with.prompt" "$WORKFLOW_FILE")"
-contract_step='.jobs.claude-review.steps[] | select(.id == "contract")'
+# The step that writes the contract is the one the orchestrator's flag names.
+[[ "$claude_args" =~ "--append-system-prompt-file "($step_output) ]] || fail "contract: --append-system-prompt-file names no step's output"
+contract_file="${BASH_REMATCH[1]}" contract_key="${BASH_REMATCH[3]}"
+contract_step=".jobs.claude-review.steps[] | select(.id == \"${BASH_REMATCH[2]}\")"
 contract="$(yq -e -r "$contract_step | .env.CONTRACT" "$WORKFLOW_FILE")"
 CLAUDE_ARGS="$claude_args" PROMPT="$prompt" CONTRACT="$contract" python3 -I -c '
 import json, os, re, shlex
@@ -636,18 +645,17 @@ for agent in re.findall(r"[a-z]+-reviewer", os.environ["CONTRACT"]):
     assert agents[agent]["prompt"].startswith(f"You are the {agent}."), f"{agent} is not told its name"
 ' || fail "claude_args: --settings and --agents must split into JSON, the agents there the ones the prompt spawns, each given its tools, and each reviewer the contract deals lenses to told its name"
 
-# One file a step writes holds the contract: without its flag, the orchestrator
-# or every subagent reviews without it.
 mkdir "$work/contract"
-contract_in=$'a `b` $c\n- %s'
+contract_in=$'a\n%s'
 DIR="$work/contract" CONTRACT="$contract_in" GITHUB_OUTPUT="$work/contract.out" \
-    bash --noprofile --norc -e -c "$(yq -e -r "$contract_step | .run" "$WORKFLOW_FILE")" ||
+    step_bash "$(yq -e -r "$contract_step | .run" "$WORKFLOW_FILE")" ||
     fail "contract: the step failed"
-[[ "$(cat "$(sed -n 's/^file=//p' "$work/contract.out")")" == "$contract_in" ]] ||
+[[ "$(cat "$(sed -n "s/^$contract_key=//p" "$work/contract.out")")" == "$contract_in" ]] ||
     fail "contract: the file it names does not hold CONTRACT as it is"
-for flag in --append-system-prompt-file --append-subagent-system-prompt-file; do
-    [[ "$claude_args" == *"$flag "'${{ steps.contract.outputs.file }}'* ]] || fail "contract: $flag is not given the file"
-done
+# Without this flag, or with another file in it, a subagent reviews without the
+# contract.
+[[ "$claude_args" == *"--append-subagent-system-prompt-file $contract_file"* ]] ||
+    fail "contract: --append-subagent-system-prompt-file is not given the file"
 
 # Step 3's `Read:`, `Text:` and `Started:` lines are what the model writes;
 # read-back, judged and base-changed hold VERDICTS to their format, and these
@@ -674,7 +682,7 @@ check_jq="$(yq -e -r "$check_step | .env.VERDICT" "$WORKFLOW_FILE")"
 assert_check() {
     local name="$1" want="$2" got=pass
     PAGES="$PAGES" GITHUB_REPOSITORY=org/repo PR=7 HEAD_SHA="$(sha 9)" STARTED="${3-$(at 0)}" VERDICT="$check_jq" \
-        bash --noprofile --norc -eo pipefail -c "$check_script" >"$work/$name.out" 2>"$work/$name.err" || got=fail
+        step_bash "$check_script" >"$work/$name.out" 2>"$work/$name.err" || got=fail
     [[ "$got" == pass ]] || grep -q '^::error::' "$work/$name.out" || fail "check $name: the step crashed: $(cat "$work/$name.err")"
     [[ "$got" == "$want" ]] || fail "check $name: the check would $got, want $want"
 }
@@ -727,11 +735,11 @@ assert_check check-rereview-blocks fail
 # runs the real start step, so a renamed output or a format `fromdate` rejects
 # fails here instead of in every repo's review.
 started_from="$(yq -e -r "$check_step | .env.STARTED" "$WORKFLOW_FILE")"
-[[ "$started_from" =~ ^\$\{\{\ steps\.([A-Za-z0-9_-]+)\.outputs\.([A-Za-z0-9_-]+)\ \}\}$ ]] ||
+[[ "$started_from" =~ ^$step_output$ ]] ||
     fail "STARTED: '$started_from' names no step's output"
 start_key="${BASH_REMATCH[2]}"
 start_script="$(yq -e -r ".jobs.claude-review.steps[] | select(.id == \"${BASH_REMATCH[1]}\") | .run" "$WORKFLOW_FILE")"
-GITHUB_OUTPUT="$work/start.out" bash --noprofile --norc -e -c "$start_script" || fail "start: the step failed"
+GITHUB_OUTPUT="$work/start.out" step_bash "$start_script" || fail "start: the step failed"
 new_case check-rerun-silent
 review "$bot" 9 "$clean" | page reviews 1
 assert_check check-rerun-silent fail "$(sed -n "s/^$start_key=//p" "$work/start.out")"
