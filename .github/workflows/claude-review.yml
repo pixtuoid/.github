@@ -102,7 +102,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number || github.event.issue.number }}
         run: |
-          set -euo pipefail
           pull="$(jq -c '.pull_request // empty' "$GITHUB_EVENT_PATH")"
           if [[ -z "$pull" ]]; then
             pull="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .)"
