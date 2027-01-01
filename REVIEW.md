@@ -41,7 +41,7 @@ writes its result, for the head it ran at, into the PR body.
 - **Plugin**: a change under `.claude-plugin/` or `plugins/` runs
   `claude plugin validate .`, which passes.
 - **Review contract**: no check notices when a reviewer stops naming a fault,
-  so a change to the contract in `claude-review.yml`'s prompt, or to the
+  so a change to `claude-review.yml`'s `CONTRACT`, or to the
   design-reviewer's or the upkeep-reviewer's prompt or model, runs three
   reviews with the workflow at the change's head, not with `main`'s, which the
   local-review skill takes. On pixtuoid/pixtuoid#2839 at ad22b815b, its body

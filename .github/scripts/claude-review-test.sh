@@ -632,6 +632,19 @@ for agent in agents:
     assert isinstance(agents[agent]["tools"], list), f"--agents gives {agent} no tools"
 ' || fail "claude_args: --settings and --agents must split into JSON, the agents there the ones the prompt spawns, each given its tools"
 
+# The agents and the orchestrator get the contract from one file, which a step
+# writes: a flag or a prompt that names no written file reviews without one.
+contract_step='.jobs.claude-review.steps[] | select(.id == "contract")'
+mkdir "$work/contract"
+DIR="$work/contract" CONTRACT=$'a `b` $c\n- %s' GITHUB_OUTPUT="$work/contract.out" \
+    bash --noprofile --norc -eo pipefail -c "$(yq -e -r "$contract_step | .run" "$WORKFLOW_FILE")" ||
+    fail "contract: the step failed"
+[[ "$(cat "$(sed -n 's/^file=//p' "$work/contract.out")")" == $'a `b` $c\n- %s' ]] ||
+    fail "contract: the file it names does not hold CONTRACT as it is"
+# shellcheck disable=SC2016 # the expression is the workflow's own
+[[ "$claude_args" == *'--append-subagent-system-prompt-file ${{ steps.contract.outputs.file }}'* && "$prompt" == *'read ${{ steps.contract.outputs.file }}'* ]] ||
+    fail "contract: the subagents or the orchestrator are not given the file"
+
 # Step 3's `Read:`, `Text:` and `Started:` lines are what the model writes;
 # read-back, judged and base-changed hold VERDICTS to their format, and these
 # hold the prompt to it, so a reworded prompt can't leave every unit, or the
