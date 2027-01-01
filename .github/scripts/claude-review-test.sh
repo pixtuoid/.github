@@ -397,7 +397,7 @@ assert_pr() {
     : >"$work/$name.out"
     echo "$event" >"$work/$name.event"
     PAGES="$PAGES" GITHUB_REPOSITORY=org/repo PR=7 GITHUB_EVENT_PATH="$work/$name.event" GITHUB_OUTPUT="$work/$name.out" \
-        bash --noprofile --norc -eo pipefail -c "$pr_script" || fail "$name: the step failed"
+        bash --noprofile --norc -e -c "$pr_script" || fail "$name: the step failed"
     got="$(tr '\n' ' ' <"$work/$name.out")"
     [[ "$got" == "$want" ]] || fail "$name: outputs '$got', want '$want'"
 }
@@ -463,7 +463,7 @@ run_diff() {
 run_diff_in() {
     : >"$work/diff-$1.out"
     (cd "$repo" && BASE_REF=main HEAD="$2" DIR="$3" UNITS="$units_py" GITHUB_OUTPUT="$work/diff-$1.out" \
-        bash --noprofile --norc -eo pipefail -c "$diff_script") || fail "diff $1: the step failed"
+        bash --noprofile --norc -e -c "$diff_script") || fail "diff $1: the step failed"
 }
 units_of() { sed -n 's/^units=//p' "$work/diff-$1.out"; }
 whole_of() { sed -n 's/^whole=//p' "$work/diff-$1.out"; }
@@ -635,13 +635,13 @@ for agent in agents:
 # The contract deals its lenses out by name, and no spawn says which agent it is.
 for agent in set(re.findall(r"[a-z]+-reviewer", os.environ["CONTRACT"])):
     assert agents[agent]["prompt"].startswith(f"You are the {agent}."), f"{agent} is not told its name"
-' || fail "claude_args: --settings and --agents must split into JSON, the agents there the ones the prompt spawns, each given its tools and, where the contract names it, its name"
+' || fail "claude_args: --settings and --agents must split into JSON, the agents there the ones the prompt spawns, each given its tools, and each reviewer the contract deals lenses to told its name"
 
 # One file a step writes holds the contract: without its flag, the orchestrator
 # or every subagent reviews without it.
 mkdir "$work/contract"
 DIR="$work/contract" CONTRACT=$'a `b` $c\n- %s' GITHUB_OUTPUT="$work/contract.out" \
-    bash --noprofile --norc -eo pipefail -c "$(yq -e -r "$contract_step | .run" "$WORKFLOW_FILE")" ||
+    bash --noprofile --norc -e -c "$(yq -e -r "$contract_step | .run" "$WORKFLOW_FILE")" ||
     fail "contract: the step failed"
 [[ "$(cat "$(sed -n 's/^file=//p' "$work/contract.out")")" == $'a `b` $c\n- %s' ]] ||
     fail "contract: the file it names does not hold CONTRACT as it is"

@@ -28,8 +28,8 @@ so running it here first folds them into one commit.
    the review contract (`CONTRACT`) and the prompts and models of the agents its
    `--agents` defines verbatim from the shared workflow CI runs
    (`gh api -H 'Accept: application/vnd.github.raw' repos/pixtuoid/.github/contents/.github/workflows/claude-review.yml`),
-   the contract filled in once, in a file each agent's prompt has it read first,
-   with these overrides:
+   the contract filled in once and written to a file that each spawn tells its
+   agent to read first, with these overrides:
    - the scope is the units the workflow's `scope` and `diff` steps give
      `<head>`, a complete local run on this change counting as one of the
      reviews they replay; read with local read-only tools:
