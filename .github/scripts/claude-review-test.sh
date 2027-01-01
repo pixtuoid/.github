@@ -632,7 +632,7 @@ assert named == set(agents), f"the prompt spawns {named}, --agents holds {set(ag
 for agent in agents:
     assert isinstance(agents[agent]["tools"], list), f"--agents gives {agent} no tools"
 # The contract deals its lenses out by name, and no spawn says which agent it is.
-for agent in set(re.findall(r"[a-z]+-reviewer", os.environ["CONTRACT"])):
+for agent in re.findall(r"[a-z]+-reviewer", os.environ["CONTRACT"]):
     assert agents[agent]["prompt"].startswith(f"You are the {agent}."), f"{agent} is not told its name"
 ' || fail "claude_args: --settings and --agents must split into JSON, the agents there the ones the prompt spawns, each given its tools, and each reviewer the contract deals lenses to told its name"
 
@@ -646,7 +646,6 @@ DIR="$work/contract" CONTRACT="$contract_in" GITHUB_OUTPUT="$work/contract.out" 
 [[ "$(cat "$(sed -n 's/^file=//p' "$work/contract.out")")" == "$contract_in" ]] ||
     fail "contract: the file it names does not hold CONTRACT as it is"
 for flag in --append-system-prompt-file --append-subagent-system-prompt-file; do
-    # shellcheck disable=SC2016 # the expression is the workflow's own
     [[ "$claude_args" == *"$flag "'${{ steps.contract.outputs.file }}'* ]] || fail "contract: $flag is not given the file"
 done
 
