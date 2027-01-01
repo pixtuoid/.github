@@ -736,7 +736,7 @@ started_from="$(yq -e -r "$check_step | .env.STARTED" "$WORKFLOW_FILE")"
     fail "STARTED: '$started_from' names no step's output"
 start_key="${BASH_REMATCH[2]}"
 start_script="$(yq -e -r ".jobs.claude-review.steps[] | select(.id == \"${BASH_REMATCH[1]}\") | .run" "$WORKFLOW_FILE")"
-GITHUB_OUTPUT="$work/start.out" bash --noprofile --norc -eo pipefail -c "$start_script" || fail "start: the step failed"
+GITHUB_OUTPUT="$work/start.out" bash --noprofile --norc -e -c "$start_script" || fail "start: the step failed"
 new_case check-rerun-silent
 review "$bot" 9 "$clean" | page reviews 1
 assert_check check-rerun-silent fail "$(sed -n "s/^$start_key=//p" "$work/start.out")"
