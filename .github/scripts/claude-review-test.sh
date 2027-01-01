@@ -416,15 +416,16 @@ pull live-base live-head >"$PAGES/pull.1.json"
 assert_pr pr-comment "$(comment_event /claude-review)" 'number=7 base_ref=main base_sha=live-base head=live-head '
 
 # The commenter job's output, which the review's condition above reads.
-[[ "$(yq -e -r '.jobs.commenter.outputs.permission' "$WORKFLOW_FILE")" == '${{ steps.permission.outputs.permission }}' ]] ||
-    fail "the commenter job does not output its step's permission"
-commenter_script="$(yq -e -r '.jobs.commenter.steps[] | select(.id == "permission") | .run' "$WORKFLOW_FILE")"
+[[ "$(yq -e -r '.jobs.commenter.outputs.permission' "$WORKFLOW_FILE")" =~ ^$step_output$ ]] ||
+    fail "the commenter job does not output a step's output"
+permission_key="${BASH_REMATCH[2]}"
+commenter_script="$(yq -e -r ".jobs.commenter.steps[] | select(.id == \"${BASH_REMATCH[1]}\") | .run" "$WORKFLOW_FILE")"
 new_case commenter
 echo '{"permission": "write"}' >"$PAGES/permission.1.json"
 : >"$work/commenter.out"
 PAGES="$PAGES" GITHUB_REPOSITORY=org/repo PR=7 COMMENTER=someone GITHUB_OUTPUT="$work/commenter.out" \
     step_bash "$commenter_script" || fail "the commenter step failed"
-[[ "$(<"$work/commenter.out")" == permission=write ]] || fail "the commenter step wrote '$(<"$work/commenter.out")'"
+[[ "$(<"$work/commenter.out")" == "$permission_key=write" ]] || fail "the commenter step wrote '$(<"$work/commenter.out")'"
 
 # The diff step, over a real repo: base b, the PR's commits p1 and p2, then a
 # merge of the base's next commit b2, resolving their conflict in a; the base
@@ -626,7 +627,7 @@ action='.jobs.claude-review.steps[] | select(.uses // "" | test("^anthropics/cla
 claude_args="$(yq -e -r "$action | .with.claude_args" "$WORKFLOW_FILE")"
 prompt="$(yq -e -r "$action | .with.prompt" "$WORKFLOW_FILE")"
 # The step that writes the contract is the one the orchestrator's flag names.
-[[ "$claude_args" =~ "--append-system-prompt-file "($step_output) ]] || fail "contract: --append-system-prompt-file names no step's output"
+[[ "$claude_args" =~ "--append-system-prompt-file "($step_output)[[:space:]] ]] || fail "contract: --append-system-prompt-file names no step's output"
 contract_file="${BASH_REMATCH[1]}" contract_key="${BASH_REMATCH[3]}"
 contract_step=".jobs.claude-review.steps[] | select(.id == \"${BASH_REMATCH[2]}\")"
 contract="$(yq -e -r "$contract_step | .env.CONTRACT" "$WORKFLOW_FILE")"
@@ -646,7 +647,7 @@ for agent in re.findall(r"[a-z]+-reviewer", os.environ["CONTRACT"]):
 ' || fail "claude_args: --settings and --agents must split into JSON, the agents there the ones the prompt spawns, each given its tools, and each reviewer the contract deals lenses to told its name"
 
 mkdir "$work/contract"
-contract_in=$'a\n%s'
+contract_in=$'\n%s'
 DIR="$work/contract" CONTRACT="$contract_in" GITHUB_OUTPUT="$work/contract.out" \
     step_bash "$(yq -e -r "$contract_step | .run" "$WORKFLOW_FILE")" ||
     fail "contract: the step failed"
@@ -654,7 +655,7 @@ DIR="$work/contract" CONTRACT="$contract_in" GITHUB_OUTPUT="$work/contract.out" 
     fail "contract: the file it names does not hold CONTRACT as it is"
 # Without this flag, or with another file in it, a subagent reviews without the
 # contract.
-[[ "$claude_args" == *"--append-subagent-system-prompt-file $contract_file"* ]] ||
+[[ "$claude_args" == *"--append-subagent-system-prompt-file $contract_file"[[:space:]]* ]] ||
     fail "contract: --append-subagent-system-prompt-file is not given the file"
 
 # Step 3's `Read:`, `Text:` and `Started:` lines are what the model writes;
