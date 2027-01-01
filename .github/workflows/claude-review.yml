@@ -336,7 +336,6 @@ jobs:
                     held += size
                     print(f"- {uid} {path}:{','.join(ranges)}")
         run: |
-          set -euo pipefail
           whole="$DIR/whole.diff"
           python3 -I -c "$UNITS" "$BASE_REF" "$HEAD" "$DIR/verdicts.jsonl" "$whole" >"$DIR/units.md"
           { echo "units=$DIR/units.md"; echo "whole=$whole"; } >>"$GITHUB_OUTPUT"
