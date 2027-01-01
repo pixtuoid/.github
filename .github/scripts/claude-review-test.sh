@@ -621,7 +621,8 @@ action='.jobs.claude-review.steps[] | select(.uses // "" | test("^anthropics/cla
 claude_args="$(yq -e -r "$action | .with.claude_args" "$WORKFLOW_FILE")"
 prompt="$(yq -e -r "$action | .with.prompt" "$WORKFLOW_FILE")"
 contract_step='.jobs.claude-review.steps[] | select(.id == "contract")'
-CLAUDE_ARGS="$claude_args" PROMPT="$prompt" CONTRACT="$(yq -e -r "$contract_step | .env.CONTRACT" "$WORKFLOW_FILE")" python3 -I -c '
+contract="$(yq -e -r "$contract_step | .env.CONTRACT" "$WORKFLOW_FILE")"
+CLAUDE_ARGS="$claude_args" PROMPT="$prompt" CONTRACT="$contract" python3 -I -c '
 import json, os, re, shlex
 args = shlex.split(os.environ["CLAUDE_ARGS"])
 json.loads(args[args.index("--settings") + 1])
@@ -636,17 +637,18 @@ for agent in set(re.findall(r"[a-z]+-reviewer", os.environ["CONTRACT"])):
     assert agents[agent]["prompt"].startswith(f"You are the {agent}."), f"{agent} is not told its name"
 ' || fail "claude_args: --settings and --agents must split into JSON, the agents there the ones the prompt spawns, each given its tools and, where the contract names it, its name"
 
-# The agents and the orchestrator get the contract from one file, which a step
-# writes: a flag or a prompt that names no written file reviews without one.
+# One file a step writes holds the contract: without its flag, the orchestrator
+# or every subagent reviews without it.
 mkdir "$work/contract"
 DIR="$work/contract" CONTRACT=$'a `b` $c\n- %s' GITHUB_OUTPUT="$work/contract.out" \
     bash --noprofile --norc -eo pipefail -c "$(yq -e -r "$contract_step | .run" "$WORKFLOW_FILE")" ||
     fail "contract: the step failed"
 [[ "$(cat "$(sed -n 's/^file=//p' "$work/contract.out")")" == $'a `b` $c\n- %s' ]] ||
     fail "contract: the file it names does not hold CONTRACT as it is"
-# shellcheck disable=SC2016 # the expression is the workflow's own
-[[ "$claude_args" == *'--append-subagent-system-prompt-file ${{ steps.contract.outputs.file }}'* && "$prompt" == *'read ${{ steps.contract.outputs.file }}'* ]] ||
-    fail "contract: the subagents or the orchestrator are not given the file"
+for flag in --append-system-prompt-file --append-subagent-system-prompt-file; do
+    # shellcheck disable=SC2016 # the expression is the workflow's own
+    [[ "$claude_args" == *"$flag "'${{ steps.contract.outputs.file }}'* ]] || fail "contract: $flag is not given the file"
+done
 
 # Step 3's `Read:`, `Text:` and `Started:` lines are what the model writes;
 # read-back, judged and base-changed hold VERDICTS to their format, and these
