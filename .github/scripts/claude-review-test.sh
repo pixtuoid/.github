@@ -640,10 +640,11 @@ for agent in set(re.findall(r"[a-z]+-reviewer", os.environ["CONTRACT"])):
 # One file a step writes holds the contract: without its flag, the orchestrator
 # or every subagent reviews without it.
 mkdir "$work/contract"
-DIR="$work/contract" CONTRACT=$'a `b` $c\n- %s' GITHUB_OUTPUT="$work/contract.out" \
+contract_in=$'a `b` $c\n- %s'
+DIR="$work/contract" CONTRACT="$contract_in" GITHUB_OUTPUT="$work/contract.out" \
     bash --noprofile --norc -e -c "$(yq -e -r "$contract_step | .run" "$WORKFLOW_FILE")" ||
     fail "contract: the step failed"
-[[ "$(cat "$(sed -n 's/^file=//p' "$work/contract.out")")" == $'a `b` $c\n- %s' ]] ||
+[[ "$(cat "$(sed -n 's/^file=//p' "$work/contract.out")")" == "$contract_in" ]] ||
     fail "contract: the file it names does not hold CONTRACT as it is"
 for flag in --append-system-prompt-file --append-subagent-system-prompt-file; do
     # shellcheck disable=SC2016 # the expression is the workflow's own
