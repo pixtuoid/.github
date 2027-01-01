@@ -14,7 +14,6 @@ rust_action=.github/actions/setup-rust/action.yml
 rust_script="$(yq -e -r '.runs.steps[0].run' "$rust_action")" || fail "setup-rust has no run step"
 rust_dir="$test_dir/rust"
 mkdir -p "$rust_dir/bin"
-# shellcheck disable=SC2016 # The stub reads its log path when it runs.
 printf '%s\n' '#!/usr/bin/env bash' 'printf "rustup %s\n" "$*" >>"$FAKE_RUSTUP_LOG"' >"$rust_dir/bin/rustup"
 chmod +x "$rust_dir/bin/rustup"
 run_rust() {

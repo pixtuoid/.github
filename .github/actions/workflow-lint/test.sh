@@ -58,7 +58,6 @@ assert_shellcheck() {
     fi
 }
 composite() { printf 'name: a\ndescription: a\nruns:\n  using: composite\n  steps:\n%s' "$1"; }
-# shellcheck disable=SC2016 # the fixtures' own shell, never expanded here
 clean_run='    - shell: bash
       run: echo "$HOME"
 ' bad_run='    - shell: bash
