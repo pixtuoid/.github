@@ -30,9 +30,7 @@ enabled() {
 # Neither input's loss turns anything red: a save from another ref only
 # evicts main's entries, and jobs with other tool sets would share one.
 with='.runs.steps[] | select(.uses // "" | test("^jdx/mise-action@")) | .with'
-# shellcheck disable=SC2016 # the literal GitHub expression syntax
 [[ "$(yq -r "$with.cache_save" "$action")" == '${{ github.ref == '"'refs/heads/main'"' }}' ]] ||
     fail "the mise cache is saved from a ref other than main"
-# shellcheck disable=SC2016 # the literal GitHub expression syntax
 [[ "$(yq -r "$with.cache_key" "$action")" == '{{default}}-${{ inputs.tools }}' ]] ||
     fail "the mise cache key leaves out the tool set"

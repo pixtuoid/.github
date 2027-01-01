@@ -410,7 +410,6 @@ pull live-base live-head >"$PAGES/pull.1.json"
 assert_pr pr-comment "$(comment_event /claude-review)" 'number=7 base_ref=main base_sha=live-base head=live-head '
 
 # The commenter job's output, which the review's condition above reads.
-# shellcheck disable=SC2016 # a workflow expression, compared as text
 [[ "$(yq -e -r '.jobs.commenter.outputs.permission' "$WORKFLOW_FILE")" == '${{ steps.permission.outputs.permission }}' ]] ||
     fail "the commenter job does not output its step's permission"
 commenter_script="$(yq -e -r '.jobs.commenter.steps[] | select(.id == "permission") | .run' "$WORKFLOW_FILE")"
@@ -655,17 +654,13 @@ done
 # read-back, judged and base-changed hold VERDICTS to their format, and these
 # hold the prompt to it, so a reworded prompt can't leave every unit, or the
 # whole title and body, in scope forever.
-# shellcheck disable=SC2016 # the backticks are the prompt's own, not expansions
 [[ "$prompt" == *'an incomplete one ends with a `Read:` line, then the `- <id> <path>:<range>` line of each scope unit'* ]] ||
     fail "prompt: step 3 no longer asks for the \`Read:\` format VERDICTS parses"
 # A unit listed as read leaves the next run's scope, unjudged if a stage is lost.
-# shellcheck disable=SC2016 # the backticks are the prompt's own, not expansions
 [[ "$prompt" == *'whose `Part` has a complete upkeep review and a complete skeptic'*'whose candidates each have a verifier'*'if kept and not a recheck with no reply, a comment from step 2'* ]] ||
     fail "prompt: step 3 lists a unit whose upkeep review, skeptic, verifier or posted finding is missing"
-# shellcheck disable=SC2016 # the backticks and the expression are the prompt's own
 [[ "$prompt" == *'its second line is exactly `Text: ${{ steps.scope.outputs.text_hash }}`'* ]] ||
     fail "prompt: step 3 no longer asks for the \`Text:\` line VERDICTS parses"
-# shellcheck disable=SC2016 # the backticks and the expression are the prompt's own
 [[ "$prompt" == *'its third exactly `Started: ${{ steps.start.outputs.at }}`'* ]] ||
     fail "prompt: step 3 no longer asks for the \`Started:\` line VERDICTS parses"
 [[ "$(yq -r "$action | .with.classify_inline_comments" "$WORKFLOW_FILE")" == false ]] ||
